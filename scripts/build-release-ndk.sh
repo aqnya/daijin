@@ -89,9 +89,19 @@ mkdir -p "$WORK_DIR"
 # Work on copies so the third_party sources stay clean.
 cp -a "$ROOT_DIR/third_party/libcap" "$WORK_DIR/libcap"
 cp -a "$ROOT_DIR/third_party/libseccomp" "$WORK_DIR/libseccomp"
+cp -a "$ROOT_DIR/third_party/libandroid-shmem" "$WORK_DIR/libandroid-shmem"
+cp -a "$ROOT_DIR/third_party/talloc" "$WORK_DIR/talloc"
+cp -a "$ROOT_DIR/third_party/proot" "$WORK_DIR/proot"
 cp -a "$ROOT_DIR/third_party/rurima" "$WORK_DIR/rurima"
 # Bionic's libc already provides pthread; the NDK does not ship libpthread.
 sed -i '/^[[:space:]]*pthread[[:space:]]*$/d' "$WORK_DIR/rurima/CMakeLists.txt"
+
+# libandroid-shmem is linked statically into proot, so proot also needs
+# libandroid and liblog for the shmem helpers.
+sed -i '/-landroid-shmem/s/$/ -llog -landroid/' "$WORK_DIR/proot/src/GNUmakefile"
+
+PROOT_VERSION="$(git -C "$ROOT_DIR/third_party/proot" describe --tags --always 2>/dev/null || true)"
+PROOT_VERSION="${PROOT_VERSION:-unknown}"
 
 echo "Building libcap..."
 make -C "$WORK_DIR/libcap/libcap" -j"$(nproc)" \
@@ -111,6 +121,64 @@ echo "Building libseccomp..."
   make -j"$(nproc)"
   make install
 )
+
+
+echo "Building libandroid-shmem..."
+make -C "$WORK_DIR/libandroid-shmem" -j"$(nproc)" \
+  CC="$CC" AR="$AR" libandroid-shmem.a
+install -D -m 0644 "$WORK_DIR/libandroid-shmem/libandroid-shmem.a" \
+  "$DEPS_DIR/lib/libandroid-shmem.a"
+install -D -m 0644 "$WORK_DIR/libandroid-shmem/shm.h" \
+  "$DEPS_DIR/include/sys/shm.h"
+
+echo "Building talloc..."
+(
+  cd "$WORK_DIR/talloc"
+  cp "$ROOT_DIR/scripts/talloc-cross-answers.txt" cross-answers.txt
+  CC="$CC" AR="$AR" RANLIB="$RANLIB" \
+    ./configure --prefix="$DEPS_DIR" --disable-rpath --disable-python \
+      --cross-compile --cross-answers=cross-answers.txt
+  make -j"$(nproc)"
+  make install
+  rm -f "$DEPS_DIR/lib/libtalloc.a"
+  "$AR" rcu "$DEPS_DIR/lib/libtalloc.a" bin/default/talloc*.o
+  for replace_object in bin/default/lib/replace/replace.c.*.o; do
+    if [ -f "$replace_object" ]; then
+      "$AR" rcu "$DEPS_DIR/lib/libtalloc.a" "$replace_object"
+      break
+    fi
+  done
+  "$RANLIB" "$DEPS_DIR/lib/libtalloc.a"
+  rm -f "$DEPS_DIR"/lib/libtalloc.so*
+)
+
+echo "Building proot..."
+PROOT_MAKE_ARGS=()
+if [ "$TERMUX_ARCH" = "x86_64" ]; then
+  if ! printf 'int main(void){return 0;}\n' | \
+      "$CC" -m32 -x c -c -o /dev/null - >/dev/null 2>&1; then
+    echo "warning: NDK cannot target 32-bit x86; skipping proot's 32-bit loader"
+    PROOT_MAKE_ARGS+=("HAS_LOADER_32BIT=")
+  fi
+fi
+(
+  cd "$WORK_DIR/proot"
+  env CC="$CC" AR="$AR" RANLIB="$RANLIB" STRIP="$STRIP" OBJCOPY="$OBJCOPY" \
+    CPPFLAGS="-I$DEPS_DIR/include -DARG_MAX=131072 -DVERSION=\\\"$PROOT_VERSION\\\"" \
+    LDFLAGS="-L$DEPS_DIR/lib" \
+    make -C src -j"$(nproc)" \
+      "${PROOT_MAKE_ARGS[@]}" \
+      PROOT_WITH_LIBANDROID_SHMEM=true \
+      PROOT_UNBUNDLE_LOADER="/data/data/com.termux/files/usr/libexec/daijin/proot"
+)
+if [ ! -x "$WORK_DIR/proot/src/proot" ]; then
+  echo "error: proot binary was not built" >&2
+  exit 1
+fi
+if [ ! -f "$WORK_DIR/proot/src/loader/loader" ]; then
+  echo "error: proot loader was not built" >&2
+  exit 1
+fi
 
 echo "Building rurima..."
 cmake -S "$WORK_DIR/rurima" -B "$WORK_DIR/rurima-build" \
@@ -144,6 +212,13 @@ chmod -R 755 "$STAGE_DIR/DEBIAN"
 
 cp "$WORK_DIR/daijin/daijin" "$PREFIX_DIR/bin/daijin"
 cp "$WORK_DIR/rurima-build/rurima" "$PREFIX_DIR/bin/rurima"
+cp "$WORK_DIR/proot/src/proot" "$PREFIX_DIR/bin/daijin-proot"
+mkdir -p "$PREFIX_DIR/libexec/daijin/proot"
+cp "$WORK_DIR/proot/src/loader/loader"   "$PREFIX_DIR/libexec/daijin/proot/loader"
+if [ -f "$WORK_DIR/proot/src/loader/loader-m32" ]; then
+  cp "$WORK_DIR/proot/src/loader/loader-m32"     "$PREFIX_DIR/libexec/daijin/proot/loader32"
+fi
+chmod 755 "$PREFIX_DIR/libexec/daijin/proot/"*
 cat > "$PREFIX_DIR/bin/ruri" <<'STUB'
 #!/data/data/com.termux/files/usr/bin/bash
 echo -e "\033[33mruri is built-in in rurima now, please use \033[32mrurima r\033[33m instead\033[0m"

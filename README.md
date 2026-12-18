@@ -30,7 +30,7 @@ daijin register <name> <path> [--backend ruri|proot]
 daijin clean-rootfs
 daijin proot -r <dir> [-e "extra args"] [COMMAND...]
 ```
-The default backend is `proot`. Run `daijin help` for details.
+The default backend is `proot`. The package bundles proot as `daijin-proot` and uses it automatically. Run `daijin help` for details.
 
 #TODO: dummy files used by proot container are too old.
 

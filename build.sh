@@ -21,7 +21,7 @@ printf "\033[1;38;2;254;228;208m"
 printf "Install dependencies.\n"
 printf "\033[0m"
 sleep 1
-pkg install -y ndk-multilib-native-static tsu coreutils p7zip gettext tar unzip zip git wget dpkg curl nano proot axel termux-tools util-linux pv gawk clang ndk-sysroot ndk-multilib libc-client-static libcap-static binutils libseccomp-static golang make cmake
+pkg install -y ndk-multilib-native-static tsu coreutils p7zip gettext tar unzip zip git wget dpkg curl nano python axel termux-tools util-linux pv gawk clang ndk-sysroot ndk-multilib libc-client-static libcap-static binutils libseccomp-static golang make cmake
 # Update submodule.
 printf "\033[1;38;2;254;228;208m"
 printf "Init submodules.\n"
@@ -77,6 +77,71 @@ termux-fix-shebang rootfstool
 cp rootfstool ../../build/data/data/com.termux/files/usr/bin/
 # Return to root dir.
 cd ../..
+# Build proot from the vendored sources.
+PROOT_VERSION="$(git -C third_party/proot describe --tags --always 2>/dev/null || true)"
+PROOT_VERSION="${PROOT_VERSION:-unknown}"
+talloc_answers="$(pwd)/scripts/talloc-cross-answers.txt"
+proot_tmp=$(mktemp -d)
+proot_deps="$proot_tmp/deps"
+mkdir -p "$proot_deps"
+cp -a third_party/libandroid-shmem "$proot_tmp/libandroid-shmem"
+cp -a third_party/talloc "$proot_tmp/talloc"
+cp -a third_party/proot "$proot_tmp/proot"
+make -C "$proot_tmp/libandroid-shmem" -j"$(nproc)" CC=clang AR=ar libandroid-shmem.a
+install -D -m 0644 "$proot_tmp/libandroid-shmem/libandroid-shmem.a" \
+  "$proot_deps/lib/libandroid-shmem.a"
+install -D -m 0644 "$proot_tmp/libandroid-shmem/shm.h" \
+  "$proot_deps/include/sys/shm.h"
+(
+  cd "$proot_tmp/talloc"
+  cp "$talloc_answers" cross-answers.txt
+  CC=clang AR=ar RANLIB=ranlib ./configure --prefix="$proot_deps" \
+    --disable-rpath --disable-python --cross-compile \
+    --cross-answers=cross-answers.txt
+  make -j"$(nproc)"
+  make install
+  rm -f "$proot_deps/lib/libtalloc.a"
+  ar rcu "$proot_deps/lib/libtalloc.a" bin/default/talloc*.o
+  for replace_object in bin/default/lib/replace/replace.c.*.o; do
+    if [ -f "$replace_object" ]; then
+      ar rcu "$proot_deps/lib/libtalloc.a" "$replace_object"
+      break
+    fi
+  done
+  ranlib "$proot_deps/lib/libtalloc.a"
+  rm -f "$proot_deps"/lib/libtalloc.so*
+)
+sed -i '/-landroid-shmem/s/$/ -llog -landroid/' "$proot_tmp/proot/src/GNUmakefile"
+proot_extra_args=""
+if [ "$arch" = "x86_64" ]; then
+  if ! printf 'int main(void){return 0;}\n' | clang -m32 -x c -c -o /dev/null - >/dev/null 2>&1; then
+    echo "warning: clang cannot target 32-bit x86; skipping proot's 32-bit loader"
+    proot_extra_args="HAS_LOADER_32BIT="
+  fi
+fi
+(
+  cd "$proot_tmp/proot"
+  env CC=clang AR=ar RANLIB=ranlib STRIP=strip OBJCOPY=objcopy \
+    CPPFLAGS="-I$proot_deps/include -DARG_MAX=131072 -DVERSION=\\\"$PROOT_VERSION\\\"" \
+    LDFLAGS="-L$proot_deps/lib" \
+    make -C src -j"$(nproc)" $proot_extra_args \
+      PROOT_WITH_LIBANDROID_SHMEM=true \
+      PROOT_UNBUNDLE_LOADER="/data/data/com.termux/files/usr/libexec/daijin/proot"
+)
+if [ ! -x "$proot_tmp/proot/src/proot" ]; then
+  echo "error: proot binary was not built" >&2
+  exit 1
+fi
+cp "$proot_tmp/proot/src/proot" build/data/data/com.termux/files/usr/bin/daijin-proot
+mkdir -p build/data/data/com.termux/files/usr/libexec/daijin/proot
+cp "$proot_tmp/proot/src/loader/loader" \
+  build/data/data/com.termux/files/usr/libexec/daijin/proot/loader
+if [ -f "$proot_tmp/proot/src/loader/loader-m32" ]; then
+  cp "$proot_tmp/proot/src/loader/loader-m32" \
+    build/data/data/com.termux/files/usr/libexec/daijin/proot/loader32
+fi
+chmod 755 build/data/data/com.termux/files/usr/libexec/daijin/proot/*
+rm -rf "$proot_tmp"
 # Build the C++ daijin binary.
 cmake -S . -B build-cpp -DCMAKE_BUILD_TYPE=Release
 cmake --build build-cpp -j"$(nproc)"
