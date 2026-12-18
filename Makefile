@@ -23,5 +23,5 @@ format:
 	shfmt -i 2 -w *.sh
 # Update submodule.
 update:
-	cd src/rootfstool&&git pull git@github.com:moe-hacker/rootfstool main
-	cd src/rurima&&git pull git@github.com:moe-hacker/rurima main
+	cd third_party/rootfstool&&git pull git@github.com:moe-hacker/rootfstool main
+	cd third_party/rurima&&git pull git@github.com:moe-hacker/rurima main
