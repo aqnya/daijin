@@ -115,6 +115,7 @@ cmake -S "$WORK_DIR/rurima" -B "$WORK_DIR/rurima-build" \
   -DCMAKE_TOOLCHAIN_FILE="$NDK/build/cmake/android.toolchain.cmake" \
   -DANDROID_ABI="$ANDROID_ABI" \
   -DANDROID_PLATFORM="android-$API_LEVEL" \
+  -DANDROID_DISABLE_FORMAT_STRING_CHECKS=ON \
   -DCMAKE_BUILD_TYPE=Release \
   -DCMAKE_C_FLAGS="-I$DEPS_DIR/include" \
   -DCAP_LIB="$DEPS_DIR/lib/libcap.a" \
