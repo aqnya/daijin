@@ -90,6 +90,8 @@ mkdir -p "$WORK_DIR"
 cp -a "$ROOT_DIR/third_party/libcap" "$WORK_DIR/libcap"
 cp -a "$ROOT_DIR/third_party/libseccomp" "$WORK_DIR/libseccomp"
 cp -a "$ROOT_DIR/third_party/rurima" "$WORK_DIR/rurima"
+# Bionic's libc already provides pthread; the NDK does not ship libpthread.
+sed -i '/^[[:space:]]*pthread[[:space:]]*$/d' "$WORK_DIR/rurima/CMakeLists.txt"
 
 echo "Building libcap..."
 make -C "$WORK_DIR/libcap/libcap" -j"$(nproc)" \
