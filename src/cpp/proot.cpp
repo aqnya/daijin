@@ -34,19 +34,11 @@ const char *const kProcFiles[] = {
     "zoneinfo",
 };
 
-std::string prootExecutable() {
-  const std::string bundled = paths::prefix + "/bin/daijin-proot";
-  if (access(bundled.c_str(), X_OK) == 0) {
-    return bundled;
-  }
-  return "proot";
-}
-
 } // namespace
 
 std::vector<std::string> buildProotCommand(const ProotOptions &options) {
   std::vector<std::string> command = {
-      prootExecutable(), "--link2symlink", "--kill-on-exit", "--sysvipc", "-L",
+      "proot", "--link2symlink", "--kill-on-exit", "--sysvipc", "-L",
       "--ashmem-memfd", "-0", "-r", options.containerDir,
       "-b", "/dev", "-b", "/sys", "-b", "/proc", "-w", "/root",
   };

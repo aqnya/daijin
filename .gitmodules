@@ -10,9 +10,3 @@
 [submodule "third_party/libseccomp"]
 	path = third_party/libseccomp
 	url = https://github.com/seccomp/libseccomp.git
-[submodule "third_party/proot"]
-	path = third_party/proot
-	url = https://github.com/termux/proot.git
-[submodule "third_party/libandroid-shmem"]
-	path = third_party/libandroid-shmem
-	url = https://github.com/termux/libandroid-shmem.git
