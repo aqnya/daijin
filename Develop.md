@@ -12,7 +12,7 @@ ruri is more secure than chroot/unshare command.
 ruri is more powerful than chroot/unshare command.       
 ## C++ implementation:
 On the `cpp-refactor` branch daijin's shell orchestration has been rewritten in C++.
-The binary is built from `src/cpp` with CMake:
+The binary is built from `src/cpp` (sources) and `include/` (headers) with CMake:
 ```
 cmake -S . -B build-cpp -DCMAKE_BUILD_TYPE=Release
 cmake --build build-cpp
