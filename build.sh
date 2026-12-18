@@ -18,7 +18,7 @@ printf "\033[1;38;2;254;228;208m"
 printf "Install dependencies.\n"
 printf "\033[0m"
 sleep 1
-pkg install ndk-multilib-native-static tsu coreutils p7zip gettext tar unzip zip git wget dpkg curl nano proot axel termux-tools util-linux pv gawk clang ndk-sysroot ndk-multilib libc-client-static libcap-static binutils libseccomp-static golang make
+pkg install ndk-multilib-native-static tsu coreutils p7zip gettext tar unzip zip git wget dpkg curl nano proot axel termux-tools util-linux pv gawk clang ndk-sysroot ndk-multilib libc-client-static libcap-static binutils libseccomp-static golang make cmake
 # Update submodule.
 printf "\033[1;38;2;254;228;208m"
 printf "Init submodules.\n"
@@ -54,14 +54,17 @@ termux-fix-shebang rootfstool
 cp rootfstool ../../build/data/data/com.termux/files/usr/bin/
 # Return to root dir.
 cd ../..
+# Build the C++ daijin binary.
+cmake -S . -B build-cpp -DCMAKE_BUILD_TYPE=Release
+cmake --build build-cpp -j"$(nproc)"
+cp build-cpp/daijin build/data/data/com.termux/files/usr/bin/daijin
+rm -rf build-cpp
 # Copy rurima config file.
 cp src/rurima.conf build/data/data/com.termux/files/usr/etc/rurima.conf
 # Decompress dummy files of procfs.
 tar -xf src/share/proc.tar.xz -C build/data/data/com.termux/files/usr/share/daijin/proc/
-# Copy shared sh script.
-cp src/share/*.sh build/data/data/com.termux/files/usr/share/daijin/
-# Copy daijin main script.
-cp src/daijin build/data/data/com.termux/files/usr/bin/
+# Copy the in-container fixup script (also embedded into the C++ binary).
+cp src/share/fixup.sh build/data/data/com.termux/files/usr/share/daijin/
 # Fix permission.
 chmod 777 build/data/data/com.termux/files/usr/bin/*
 chmod 777 build/data/data/com.termux/files/usr/share/daijin/*.sh

@@ -13,9 +13,9 @@ And, the only thing you might need is to run fixup.sh to fix the network problem
 # Something might useful:
 Currently, the only useful things here are:
 
-[fixup.sh](src/share/fixup.sh) - a script to fixup the network issue in container.
+[fixup.sh](src/share/fixup.sh) - a script to fixup the network issue in container (embedded into the C++ binary at build time).
 
-[proot_start.sh](src/share/proot_start.sh) - a script to start the proot container.
+`daijin proot` - run a proot container; replaces the old `proot_start.sh`.
 
 #TODO: dummy files used by proot container are too old.
 
