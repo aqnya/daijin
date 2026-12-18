@@ -45,9 +45,11 @@ jobs:
               set -eu
               export TERMUX_PKG_NO_MIRROR_SELECT=1
               export DEBIAN_FRONTEND=noninteractive
-              cp -r /src /tmp/daijin
-              cd /tmp/daijin
-              git config --global --add safe.directory /tmp/daijin
+              BUILD_DIR="$HOME/daijin-build"
+              rm -rf "$BUILD_DIR"
+              cp -r /src "$BUILD_DIR"
+              cd "$BUILD_DIR"
+              git config --global --add safe.directory "$BUILD_DIR"
               ./build.sh
               cp daijin-*.deb /dist/
             '
