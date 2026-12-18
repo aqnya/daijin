@@ -27,34 +27,6 @@ set(DAIJIN_VERSION "1.5" CACHE STRING "Daijin version")
 
 set(GENERATED_DIR "${CMAKE_CURRENT_BINARY_DIR}/generated")
 set(FIXUP_HEADER "${GENERATED_DIR}/fixup_script.hpp")
-set(DAIJIN_PROOT_BINARY "" CACHE FILEPATH
-    "Optional proot binary to embed in the daijin executable")
-set(PROOT_HEADER "${GENERATED_DIR}/proot_binary.hpp")
-
-file(MAKE_DIRECTORY "${GENERATED_DIR}")
-if(DAIJIN_PROOT_BINARY)
-  if(NOT EXISTS "${DAIJIN_PROOT_BINARY}")
-    message(FATAL_ERROR "DAIJIN_PROOT_BINARY does not exist: ${DAIJIN_PROOT_BINARY}")
-  endif()
-  find_package(Python3 COMPONENTS Interpreter REQUIRED)
-  execute_process(
-    COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/cmake/embed_binary.py"
-            "${DAIJIN_PROOT_BINARY}" "${PROOT_HEADER}"
-    RESULT_VARIABLE PROOT_EMBED_RESULT
-    OUTPUT_QUIET
-    ERROR_QUIET)
-  if(NOT PROOT_EMBED_RESULT EQUAL 0)
-    message(FATAL_ERROR "Failed to embed proot binary: ${DAIJIN_PROOT_BINARY}")
-  endif()
-else()
-  file(WRITE "${PROOT_HEADER}" "#pragma once
-#include <cstddef>
-namespace daijin {
-inline constexpr unsigned char kProotBinary[] = {0};
-inline constexpr std::size_t kProotBinarySize = 0;
-} // namespace daijin
-")
-endif()
 
 add_custom_command(
   OUTPUT "${FIXUP_HEADER}"
@@ -77,8 +49,7 @@ add_executable(daijin
   src/cpp/main.cpp
   src/cpp/proot.cpp
   src/cpp/pull.cpp
-  "${FIXUP_HEADER}"
-  "${PROOT_HEADER}")
+  "${FIXUP_HEADER}")
 
 target_include_directories(daijin PRIVATE include "${GENERATED_DIR}")
 target_compile_definitions(daijin PRIVATE

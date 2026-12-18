@@ -125,17 +125,26 @@ fi
     CPPFLAGS="-I$proot_deps/include -DARG_MAX=131072 -DVERSION=\\\"$PROOT_VERSION\\\"" \
     LDFLAGS="-L$proot_deps/lib" \
     make -C src -j"$(nproc)" $proot_extra_args \
-      PROOT_WITH_LIBANDROID_SHMEM=true
+      PROOT_WITH_LIBANDROID_SHMEM=true \
+      PROOT_UNBUNDLE_LOADER="/data/data/com.termux/files/usr/libexec/daijin/proot"
 )
 if [ ! -x "$proot_tmp/proot/src/proot" ]; then
   echo "error: proot binary was not built" >&2
   exit 1
 fi
-# Build the C++ daijin binary with the proot binary embedded.
-cmake -S . -B build-cpp -DCMAKE_BUILD_TYPE=Release \
-  -DDAIJIN_PROOT_BINARY="$proot_tmp/proot/src/proot"
-cmake --build build-cpp -j"$(nproc)"
+cp "$proot_tmp/proot/src/proot" build/data/data/com.termux/files/usr/bin/daijin-proot
+mkdir -p build/data/data/com.termux/files/usr/libexec/daijin/proot
+cp "$proot_tmp/proot/src/loader/loader" \
+  build/data/data/com.termux/files/usr/libexec/daijin/proot/loader
+if [ -f "$proot_tmp/proot/src/loader/loader-m32" ]; then
+  cp "$proot_tmp/proot/src/loader/loader-m32" \
+    build/data/data/com.termux/files/usr/libexec/daijin/proot/loader32
+fi
+chmod 755 build/data/data/com.termux/files/usr/libexec/daijin/proot/*
 rm -rf "$proot_tmp"
+# Build the C++ daijin binary.
+cmake -S . -B build-cpp -DCMAKE_BUILD_TYPE=Release
+cmake --build build-cpp -j"$(nproc)"
 cp build-cpp/daijin build/data/data/com.termux/files/usr/bin/daijin
 rm -rf build-cpp
 # Copy rurima config file.
