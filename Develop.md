@@ -19,6 +19,7 @@ cmake --build build-cpp
 ```
 `src/share/fixup.sh` remains a shell script because it runs inside the container; it is embedded into the binary at build time and executed during container setup.
 The old `proot_start.sh` is replaced by `daijin proot`.
+[.github/workflows/release.yml](.github/workflows/release.yml) builds `aarch64` and `x86_64` `.deb` packages in `termux/termux-docker` when a release is published (or when manually dispatched), then uploads them to the release.
 ## How to create a container manually:
 ### You should install daijin first.
 Or you can just modify the source for your project.          

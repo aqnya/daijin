@@ -14,11 +14,12 @@
 #
 
 # Install dependencies.
+export DEBIAN_FRONTEND=noninteractive
 printf "\033[1;38;2;254;228;208m"
 printf "Install dependencies.\n"
 printf "\033[0m"
 sleep 1
-pkg install ndk-multilib-native-static tsu coreutils p7zip gettext tar unzip zip git wget dpkg curl nano proot axel termux-tools util-linux pv gawk clang ndk-sysroot ndk-multilib libc-client-static libcap-static binutils libseccomp-static golang make cmake
+pkg install -y ndk-multilib-native-static tsu coreutils p7zip gettext tar unzip zip git wget dpkg curl nano proot axel termux-tools util-linux pv gawk clang ndk-sysroot ndk-multilib libc-client-static libcap-static binutils libseccomp-static golang make cmake
 # Update submodule.
 printf "\033[1;38;2;254;228;208m"
 printf "Init submodules.\n"
