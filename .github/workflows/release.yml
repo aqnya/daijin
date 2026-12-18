@@ -49,7 +49,6 @@ jobs:
               rm -rf "$BUILD_DIR"
               cp -r /src "$BUILD_DIR"
               cd "$BUILD_DIR"
-              git config --global --add safe.directory "$BUILD_DIR"
               ./build.sh
               cp daijin-*.deb /dist/
             '
