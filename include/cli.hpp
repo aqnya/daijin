@@ -25,6 +25,11 @@ inline constexpr const char *kReset = "\033[0m";
 inline constexpr const char *kRed = "\033[31m";
 inline constexpr const char *kYellow = "\033[33m";
 
+struct EnvironmentVariable {
+  std::string name;
+  std::string value;
+};
+
 struct RunOptions {
   // Prefix the command with sudo.
   bool sudo = false;
@@ -36,6 +41,8 @@ struct RunOptions {
   const std::string *cwd = nullptr;
   // Drop LD_PRELOAD for the child (Termux compatibility).
   bool unsetLdPreload = false;
+  // Replace the child's entire environment when non-null.
+  const std::vector<EnvironmentVariable> *environment = nullptr;
 };
 
 struct RunResult {
@@ -54,7 +61,14 @@ std::string trim(std::string s);
 std::vector<std::string> splitWords(const std::string &s);
 std::vector<std::string> splitShellWords(const std::string &s);
 bool commandExists(const std::string &name);
+std::string resolveExecutable(const std::string &name);
 std::string currentExePath();
+
+// Returns the clean environment used for processes inside a container.
+std::vector<EnvironmentVariable>
+containerEnvironment(const std::string &containerType);
+// Replaces the current process environment.
+void applyEnvironment(const std::vector<EnvironmentVariable> &environment);
 
 void writeTextFile(const std::string &path, const std::string &content,
                    bool asRoot = false);

@@ -83,6 +83,9 @@ RunResult run(const std::vector<std::string> &args, RunOptions opts) {
     if (opts.cwd != nullptr) {
       (void)chdir(opts.cwd->c_str());
     }
+    if (opts.environment != nullptr) {
+      applyEnvironment(*opts.environment);
+    }
     if (opts.unsetLdPreload) {
       unsetenv("LD_PRELOAD");
     }
@@ -223,6 +226,59 @@ std::vector<std::string> splitShellWords(const std::string &s) {
     words.push_back(current);
   }
   return words;
+}
+
+std::vector<EnvironmentVariable>
+containerEnvironment(const std::string &containerType) {
+  return {
+      {"PATH", "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"},
+      {"HOME", "/root"},
+      {"USER", "root"},
+      {"LOGNAME", "root"},
+      {"SHELL", "/bin/sh"},
+      {"TMPDIR", "/tmp"},
+      {"TERM", "xterm-256color"},
+      {"LANG", "en_US.UTF-8"},
+      {"container", containerType},
+  };
+}
+
+void applyEnvironment(const std::vector<EnvironmentVariable> &environment) {
+  clearenv();
+  for (const auto &variable : environment) {
+    setenv(variable.name.c_str(), variable.value.c_str(), 1);
+  }
+}
+
+std::string resolveExecutable(const std::string &name) {
+  if (name.find('/') != std::string::npos) {
+    return name;
+  }
+  const char *pathEnv = std::getenv("PATH");
+  if (pathEnv == nullptr) {
+    return {};
+  }
+  std::string path = pathEnv;
+  size_t start = 0;
+  while (start <= path.size()) {
+    size_t end = path.find(':', start);
+    if (end == std::string::npos) {
+      end = path.size();
+    }
+    std::string dir = path.substr(start, end - start);
+    if (dir.empty()) {
+      dir = ".";
+    }
+    std::string candidate = dir + "/" + name;
+    if (access(candidate.c_str(), X_OK) == 0) {
+      return candidate;
+    }
+    if (end == path.size()) {
+      break;
+    }
+    start = end + 1;
+  }
+  return {};
 }
 
 bool commandExists(const std::string &name) {

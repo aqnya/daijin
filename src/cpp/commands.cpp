@@ -37,6 +37,16 @@ std::string configPathFor(const std::string &name) {
   return paths::containers + "/" + name + ".conf";
 }
 
+std::vector<std::string> ruriRunCommand(const std::string &configPath) {
+  std::vector<std::string> command = {"rurima", "r", "-c", configPath};
+  for (const auto &variable : containerEnvironment("ruri")) {
+    command.push_back("-e");
+    command.push_back(variable.name);
+    command.push_back(variable.value);
+  }
+  return command;
+}
+
 int removeRuriContainer(const std::string &configPath,
                         const ContainerConfig &config) {
   const std::string &directory = config.containerDir;
@@ -100,7 +110,7 @@ int runContainer(const std::string &name) {
     RunOptions finalOpts;
     finalOpts.sudo = true;
     finalOpts.unsetLdPreload = true;
-    return run({"rurima", "r", "-c", configPath}, finalOpts).status;
+    return run(ruriRunCommand(configPath), finalOpts).status;
   }
   if (config.backend == "proot") {
     ProotOptions options;

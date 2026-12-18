@@ -77,8 +77,19 @@ std::vector<std::string> buildProotCommand(const ProotOptions &options) {
 
 int launchProot(const ProotOptions &options, bool replaceProcess) {
   std::vector<std::string> command = buildProotCommand(options);
+  // Resolve the proot binary with the host environment before replacing the
+  // process environment with the container environment.
+  if (command[0].find('/') == std::string::npos) {
+    std::string resolved = resolveExecutable(command[0]);
+    if (!resolved.empty()) {
+      command[0] = resolved;
+    }
+  }
+  std::vector<EnvironmentVariable> environment =
+      containerEnvironment("proot");
   std::cout << kReset << std::flush;
   if (replaceProcess) {
+    applyEnvironment(environment);
     std::vector<char *> raw;
     raw.reserve(command.size() + 1);
     for (auto &arg : command) {
@@ -91,7 +102,7 @@ int launchProot(const ProotOptions &options, bool replaceProcess) {
     return 127;
   }
   RunOptions opts;
-  opts.unsetLdPreload = true;
+  opts.environment = &environment;
   return run(command, opts).status;
 }
 
