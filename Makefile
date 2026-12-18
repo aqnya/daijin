@@ -21,7 +21,6 @@ build:
 format:
 	shfmt -i 2 -w src/share/*.sh
 	shfmt -i 2 -w *.sh
-	shfmt -i 2 -w src/daijin
 # Update submodule.
 update:
 	cd src/rootfstool&&git pull git@github.com:moe-hacker/rootfstool main

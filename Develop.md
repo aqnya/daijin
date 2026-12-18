@@ -10,6 +10,16 @@ ruri is a lightweight and simple container backend.
 ruri is easy to use, you just need to `unset LD_PRELOAD` and run it.      
 ruri is more secure than chroot/unshare command.      
 ruri is more powerful than chroot/unshare command.       
+## C++ implementation:
+On the `cpp-refactor` branch daijin's shell orchestration has been rewritten in C++.
+The binary is built from `src/cpp` with CMake:
+```
+cmake -S . -B build-cpp -DCMAKE_BUILD_TYPE=Release
+cmake --build build-cpp
+```
+`src/share/fixup.sh` remains a shell script because it runs inside the container; it is embedded into the binary at build time and executed during container setup.
+The old `proot_start.sh` is replaced by `daijin proot`.
+[.github/workflows/release.yml](.github/workflows/release.yml) builds `aarch64` and `x86_64` `.deb` packages in `termux/termux-docker` when a release is published (or when manually dispatched), then uploads them to the release.
 ## How to create a container manually:
 ### You should install daijin first.
 Or you can just modify the source for your project.          
@@ -37,12 +47,12 @@ unset LD_PRELOAD
 ruri ./test /tmp/fixup.sh
 ```
 For proot:      
-You should use the proot_start.sh in src/share      
+You should use `daijin proot` (the replacement for proot_start.sh).
 And you should make sure src/share/proc.tar.xz is unpacked to /data/data/com.termux/files/usr/share/daijin/proc/      
 ```
-# proot_start.sh will automatically mount $TMPDIR to /tmp
+# daijin proot will automatically mount $PREFIX/tmp to /tmp
 cp /data/data/com.termux/files/usr/share/daijin/fixup.sh /data/data/com.termux/files/usr/tmp
-./proot_start.sh -r ./test /tmp/fixup.sh
+daijin proot -r ./test /tmp/fixup.sh
 ```
 ### Start the container:
 For ruri:      
@@ -51,10 +61,10 @@ unset LD_PRELOAD
 ruri ./test
 ```
 For proot:      
-You should use the proot_start.sh in src/share.      
+You should use `daijin proot`.
 And you should make sure src/share/proc.tar.xz is unpacked to /data/data/com.termux/files/usr/share/daijin/proc/      
 ```
-./proot_start.sh -r ./test
+daijin proot -r ./test
 ```
 Very Simple, as you can see.      
 
