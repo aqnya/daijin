@@ -19,8 +19,8 @@ cmake --build build-cpp
 ```
 `src/share/fixup.sh` remains a shell script because it runs inside the container; it is embedded into the binary at build time and executed during container setup.
 The old `proot_start.sh` is replaced by `daijin proot`.
-Third-party source projects (rurima and rootfstool) live under `third_party/`.
-[.github/workflows/release.yml](.github/workflows/release.yml) builds daijin with the Android NDK, downloads the prebuilt rurima release, and assembles `aarch64` and `x86_64` `.deb` packages when a release is published (or when manually dispatched), then uploads them to the release. The local `build.sh` still builds the package inside Termux.
+Third-party source projects (rurima, rootfstool, libcap and libseccomp) live under `third_party/`.
+[.github/workflows/release.yml](.github/workflows/release.yml) cross-compiles libcap, libseccomp, rurima and daijin with the Android NDK from those sources, then assembles `aarch64` and `x86_64` `.deb` packages when a release is published (or when manually dispatched) and uploads them to the release. The local `build.sh` still builds the package inside Termux and uses the prebuilt rurima release. The NDK build also needs `autoconf`, `automake`, `libtool` and `gperf` on the build host.
 ## How to create a container manually:
 ### You should install daijin first.
 Or you can just modify the source for your project.          
