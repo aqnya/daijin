@@ -19,7 +19,7 @@ cmake --build build-cpp
 ```
 `src/share/fixup.sh` remains a shell script because it runs inside the container; it is embedded into the binary at build time and executed during container setup.
 The old `proot_start.sh` is replaced by `daijin proot`. All operations are explicit non-interactive commands (see the usage section in `README.md` or run `daijin help`); there is no interactive menu.
-Third-party source projects (rurima, rootfstool, proot, libandroid-shmem, talloc, libcap and libseccomp) live under `third_party/`.
+Third-party source projects (rurima, rootfstool, proot, libandroid-shmem, talloc, libcap and libseccomp) live under `third_party/`. The command-line interface is implemented with [p-ranav/argparse](https://github.com/p-ranav/argparse) v3.2, vendored under `third_party/argparse/`.
 [.github/workflows/release.yml](.github/workflows/release.yml) cross-compiles libcap, libseccomp, rurima, proot and daijin (with libandroid-shmem and talloc) with the Android NDK from those sources, then assembles `aarch64` and `x86_64` `.deb` packages when a release is published (or when manually dispatched) and uploads them to the release. The local `build.sh` still builds the package inside Termux and uses the prebuilt rurima release. Both build paths bundle proot as `$PREFIX/bin/daijin-proot` with its loader under `$PREFIX/libexec/daijin/proot`; daijin prefers this bundled proot. The NDK build also needs `autoconf`, `automake`, `libtool` and `gperf` on the build host.
 ## How to create a container manually:
 ### You should install daijin first.

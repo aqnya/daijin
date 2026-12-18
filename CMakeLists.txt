@@ -51,7 +51,8 @@ add_executable(daijin
   src/cpp/pull.cpp
   "${FIXUP_HEADER}")
 
-target_include_directories(daijin PRIVATE include "${GENERATED_DIR}")
+target_include_directories(daijin PRIVATE include "${GENERATED_DIR}"
+  third_party/argparse)
 target_compile_definitions(daijin PRIVATE
   DAIJIN_PREFIX="${DAIJIN_PREFIX}"
   DAIJIN_HOME="${DAIJIN_HOME}"

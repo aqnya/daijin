@@ -32,7 +32,4 @@ std::vector<std::string> buildProotCommand(const ProotOptions &options);
 // with proot (used for interactive containers); otherwise it waits.
 int launchProot(const ProotOptions &options, bool replaceProcess);
 
-// Implements `daijin proot ...`, the replacement for proot_start.sh.
-int prootCli(int argc, char **argv);
-
 } // namespace daijin

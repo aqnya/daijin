@@ -18,264 +18,286 @@
 #include "proot.hpp"
 #include "pull.hpp"
 
+#include <argparse.hpp>
+
 #include <iostream>
-#include <map>
-#include <set>
 #include <string>
 #include <vector>
 
 namespace {
 
-void printHelp() {
-  std::cout
-      << "Daijin v" DAIJIN_VERSION "\n"
-      << "Usage:\n"
-      << "  daijin install docker <image> <tag> [--backend ruri|proot] [--name NAME]\n"
-      << "  daijin install lxc <distro> <version> [--backend ruri|proot] [--name NAME]\n"
-      << "  daijin install rootfstool <mirror> <distro> <version> \\\n"
-      << "        [--backend ruri|proot] [--name NAME]\n"
-      << "  daijin run <name>\n"
-      << "  daijin remove <name>\n"
-      << "  daijin register <name> <path> [--backend ruri|proot]\n"
-      << "  daijin list\n"
-      << "  daijin clean-rootfs\n"
-      << "  daijin proot -r <dir> [-e \"extra args\"] [COMMAND...]\n"
-      << "  daijin help\n"
-      << "  daijin version\n"
-      << "\n"
-      << "Options:\n"
-      << "  --backend ruri|proot  Container backend (default: proot)\n"
-      << "  --name NAME           Container name (default: <distro>-<version>-<time>)\n"
-      << "\n"
-      << "No interactive prompts are used.\n"
-      << "\n"
-      << "Examples:\n"
-      << "  daijin install docker alpine latest\n"
-      << "  daijin install lxc alpine 3.20 --backend ruri\n"
-      << "  daijin install rootfstool <mirror> alpine edge --name my-alpine\n"
-      << "  daijin run my-alpine\n";
+using daijin::PullRequest;
+using daijin::RootfsSource;
+
+void addBackendOption(argparse::ArgumentParser &parser) {
+  parser.add_argument("--backend")
+      .help("container backend (default: proot)")
+      .choices("ruri", "proot")
+      .nargs(1);
 }
 
-struct ParsedArguments {
-  std::vector<std::string> positional;
-  std::map<std::string, std::string> options;
-};
-
-bool parseArguments(int argc, char **argv, int start,
-                    const std::set<std::string> &allowedOptions,
-                    ParsedArguments &parsed) {
-  for (int i = start; i < argc; ++i) {
-    std::string arg = argv[i];
-    if (arg == "--") {
-      for (++i; i < argc; ++i) {
-        parsed.positional.emplace_back(argv[i]);
-      }
-      break;
-    }
-    if (arg.rfind("--", 0) == 0) {
-      std::string key = arg.substr(2);
-      std::string value;
-      bool hasValue = false;
-      size_t equal = key.find('=');
-      if (equal != std::string::npos) {
-        value = key.substr(equal + 1);
-        key = key.substr(0, equal);
-        hasValue = true;
-      }
-      if (allowedOptions.find(key) == allowedOptions.end()) {
-        daijin::printError("Unknown option: --" + key);
-        return false;
-      }
-      if (!hasValue) {
-        if (i + 1 >= argc) {
-          daijin::printError("Missing value for --" + key);
-          return false;
-        }
-        value = argv[++i];
-      }
-      parsed.options[key] = value;
-    } else if (!arg.empty() && arg[0] == '-' && arg != "-") {
-      daijin::printError("Unknown option: " + arg);
-      return false;
-    } else {
-      parsed.positional.push_back(arg);
-    }
-  }
-  return true;
+void addNameOption(argparse::ArgumentParser &parser) {
+  parser.add_argument("--name")
+      .help("container name (default: <distro>-<version>-<time>)")
+      .nargs(1);
 }
 
-std::string getOption(const ParsedArguments &parsed, const std::string &key,
-                      const std::string &defaultValue) {
-  auto it = parsed.options.find(key);
-  return it == parsed.options.end() ? defaultValue : it->second;
+void addInstallCommonOptions(argparse::ArgumentParser &parser) {
+  addBackendOption(parser);
+  addNameOption(parser);
 }
 
-std::string requiredBackend(const std::string &backend) {
-  if (backend == "ruri" || backend == "proot") {
-    return backend;
-  }
-  daijin::printError("Invalid backend: " + backend);
-  return {};
+std::string backendOf(const argparse::ArgumentParser &parser) {
+  auto backend = parser.present<std::string>("--backend");
+  return daijin::trim(backend.value_or("proot"));
 }
 
-int handleInstall(int argc, char **argv) {
-  ParsedArguments parsed;
-  if (!parseArguments(argc, argv, 2, {"backend", "name"}, parsed)) {
-    printHelp();
-    return 1;
-  }
-  if (parsed.positional.empty()) {
-    daijin::printError("install requires a source: docker, lxc or rootfstool");
-    printHelp();
-    return 1;
-  }
-
-  std::string source = parsed.positional[0];
-  daijin::PullRequest request;
-  size_t expectedPositionals = 0;
-  if (source == "docker") {
-    request.source = daijin::RootfsSource::Docker;
-    expectedPositionals = 3;
-    if (parsed.positional.size() != expectedPositionals) {
-      daijin::printError("usage: daijin install docker <image> <tag>");
-      return 1;
-    }
-    request.image = daijin::trim(parsed.positional[1]);
-    request.tag = daijin::trim(parsed.positional[2]);
-  } else if (source == "lxc") {
-    request.source = daijin::RootfsSource::Lxc;
-    expectedPositionals = 3;
-    if (parsed.positional.size() != expectedPositionals) {
-      daijin::printError("usage: daijin install lxc <distro> <version>");
-      return 1;
-    }
-    request.distro = daijin::trim(parsed.positional[1]);
-    request.version = daijin::trim(parsed.positional[2]);
-  } else if (source == "rootfstool") {
-    request.source = daijin::RootfsSource::Rootfstool;
-    expectedPositionals = 4;
-    if (parsed.positional.size() != expectedPositionals) {
-      daijin::printError(
-          "usage: daijin install rootfstool <mirror> <distro> <version>");
-      return 1;
-    }
-    request.mirror = daijin::trim(parsed.positional[1]);
-    request.distro = daijin::trim(parsed.positional[2]);
-    request.version = daijin::trim(parsed.positional[3]);
-  } else {
-    daijin::printError("Unknown install source: " + source);
-    printHelp();
-    return 1;
-  }
-
-  request.name = daijin::trim(getOption(parsed, "name", ""));
-  std::string backend = daijin::trim(getOption(parsed, "backend", "proot"));
-  backend = requiredBackend(backend);
-  if (backend.empty()) {
-    return 1;
-  }
-
-  daijin::CreateRequest createRequest;
-  createRequest.rootfs = request;
-  createRequest.backend = backend;
-  return daijin::createContainer(createRequest);
-}
-
-int handleRegister(int argc, char **argv) {
-  ParsedArguments parsed;
-  if (!parseArguments(argc, argv, 2, {"backend"}, parsed)) {
-    printHelp();
-    return 1;
-  }
-  if (parsed.positional.size() != 2) {
-    daijin::printError("usage: daijin register <name> <path>");
-    return 1;
-  }
-  std::string name = daijin::trim(parsed.positional[0]);
-  std::string path = daijin::trim(parsed.positional[1]);
-  std::string backend = daijin::trim(getOption(parsed, "backend", "proot"));
-  backend = requiredBackend(backend);
-  if (backend.empty()) {
-    return 1;
-  }
-  return daijin::registerContainer(name, path, backend);
-}
-
-int handleSingleName(const std::vector<std::string> &positional,
-                     const std::string &usage,
-                     int (*action)(const std::string &)) {
-  if (positional.size() != 1) {
-    daijin::printError("usage: " + usage);
-    return 1;
-  }
-  return action(daijin::trim(positional[0]));
-}
-
-int handleNoArguments(int argc, char **argv, const std::string &usage,
-                      int (*action)()) {
-  ParsedArguments parsed;
-  if (!parseArguments(argc, argv, 2, {}, parsed) ||
-      !parsed.positional.empty()) {
-    daijin::printError("usage: " + usage);
-    return 1;
-  }
-  return action();
+std::string nameOf(const argparse::ArgumentParser &parser) {
+  auto name = parser.present<std::string>("--name");
+  return daijin::trim(name.value_or(""));
 }
 
 } // namespace
 
 int main(int argc, char **argv) {
-  if (argc < 2) {
-    printHelp();
+  argparse::ArgumentParser parser("daijin", "Daijin v" DAIJIN_VERSION);
+  parser
+      .add_description("Daijin container manager. No interactive prompts are "
+                       "used.")
+      .add_epilog(
+          "Command usage:\n"
+          "  daijin install docker <image> <tag> [--backend ruri|proot] [--name NAME]\n"
+          "  daijin install lxc <distro> <version> [--backend ruri|proot] [--name NAME]\n"
+          "  daijin install rootfstool <mirror> <distro> <version> \\\n"
+          "        [--backend ruri|proot] [--name NAME]\n"
+          "  daijin run <name>\n"
+          "  daijin remove <name>\n"
+          "  daijin register <name> <path> [--backend ruri|proot]\n"
+          "  daijin list\n"
+          "  daijin clean-rootfs\n"
+          "  daijin proot -r <dir> [-e \"extra args\"] [COMMAND...]\n"
+          "  daijin help\n"
+          "  daijin version\n"
+          "\n"
+          "Options:\n"
+          "  --backend ruri|proot  Container backend (default: proot)\n"
+          "  --name NAME           Container name (default: <distro>-<version>-<time>)\n"
+          "\n"
+          "Examples:\n"
+          "  daijin install docker alpine latest\n"
+          "  daijin install lxc alpine 3.20 --backend ruri\n"
+          "  daijin install rootfstool <mirror> alpine edge --name my-alpine\n"
+          "  daijin run my-alpine\n"
+          "  daijin proot -r ./rootfs /bin/sh");
+
+  argparse::ArgumentParser installParser(
+      "install", "Daijin v" DAIJIN_VERSION,
+      argparse::default_arguments::help);
+  installParser.add_description(
+      "Install a rootfs and create a container from it.");
+
+  argparse::ArgumentParser dockerParser(
+      "docker", "Daijin v" DAIJIN_VERSION,
+      argparse::default_arguments::help);
+  dockerParser.add_description("Install a Docker image.");
+  dockerParser.add_argument("image").help("Docker image name");
+  dockerParser.add_argument("tag").help("Docker image tag");
+  addInstallCommonOptions(dockerParser);
+  installParser.add_subparser(dockerParser);
+
+  argparse::ArgumentParser lxcParser(
+      "lxc", "Daijin v" DAIJIN_VERSION,
+      argparse::default_arguments::help);
+  lxcParser.add_description("Install an LXC image.");
+  lxcParser.add_argument("distro").help("distribution name");
+  lxcParser.add_argument("version").help("distribution version");
+  addInstallCommonOptions(lxcParser);
+  installParser.add_subparser(lxcParser);
+
+  argparse::ArgumentParser rootfstoolParser(
+      "rootfstool", "Daijin v" DAIJIN_VERSION,
+      argparse::default_arguments::help);
+  rootfstoolParser.add_description("Install a rootfs with rootfstool.");
+  rootfstoolParser.add_argument("mirror").help("LXC mirror name");
+  rootfstoolParser.add_argument("distro").help("distribution name");
+  rootfstoolParser.add_argument("version").help("distribution version");
+  addInstallCommonOptions(rootfstoolParser);
+  installParser.add_subparser(rootfstoolParser);
+
+  parser.add_subparser(installParser);
+
+  argparse::ArgumentParser runParser(
+      "run", "Daijin v" DAIJIN_VERSION,
+      argparse::default_arguments::help);
+  runParser.add_description("Run a container.");
+  runParser.add_argument("name").help("container name");
+  parser.add_subparser(runParser);
+
+  argparse::ArgumentParser removeParser(
+      "remove", "Daijin v" DAIJIN_VERSION,
+      argparse::default_arguments::help);
+  removeParser.add_description("Remove a container.");
+  removeParser.add_argument("name").help("container name");
+  parser.add_subparser(removeParser);
+
+  argparse::ArgumentParser registerParser(
+      "register", "Daijin v" DAIJIN_VERSION,
+      argparse::default_arguments::help);
+  registerParser.add_description(
+      "Register an existing rootfs directory as a container.");
+  registerParser.add_argument("name").help("container name");
+  registerParser.add_argument("path").help("rootfs directory");
+  addBackendOption(registerParser);
+  parser.add_subparser(registerParser);
+
+  argparse::ArgumentParser listParser(
+      "list", "Daijin v" DAIJIN_VERSION,
+      argparse::default_arguments::help);
+  listParser.add_description("List containers.");
+  parser.add_subparser(listParser);
+
+  argparse::ArgumentParser cleanRootfsParser(
+      "clean-rootfs", "Daijin v" DAIJIN_VERSION,
+      argparse::default_arguments::help);
+  cleanRootfsParser.add_description("Clean cached rootfs files.");
+  parser.add_subparser(cleanRootfsParser);
+
+  // Kept for compatibility with the old `clean` alias.
+  argparse::ArgumentParser cleanParser(
+      "clean", "Daijin v" DAIJIN_VERSION,
+      argparse::default_arguments::help);
+  cleanParser.add_description("Alias for clean-rootfs.");
+  parser.add_subparser(cleanParser);
+
+  argparse::ArgumentParser prootParser(
+      "proot", "Daijin v" DAIJIN_VERSION,
+      argparse::default_arguments::help);
+  prootParser.add_description("Run a proot container.");
+  prootParser.add_argument("-r", "--root-dir")
+      .help("container rootfs directory")
+      .required();
+  prootParser.add_argument("-e", "--extra-args")
+      .help("extra arguments passed to proot")
+      .nargs(1);
+  prootParser.add_argument("command")
+      .help("command and arguments executed inside the container")
+      .remaining();
+  parser.add_subparser(prootParser);
+
+  argparse::ArgumentParser helpParser(
+      "help", "Daijin v" DAIJIN_VERSION,
+      argparse::default_arguments::help);
+  helpParser.add_description("Show this help message.");
+  parser.add_subparser(helpParser);
+
+  argparse::ArgumentParser versionParser(
+      "version", "Daijin v" DAIJIN_VERSION,
+      argparse::default_arguments::help);
+  versionParser.add_description("Show version information.");
+  parser.add_subparser(versionParser);
+
+  try {
+    parser.parse_args(argc, argv);
+  } catch (const std::exception &e) {
+    daijin::printError(e.what());
     return 1;
   }
 
-  std::string command = argv[1];
-  if (command == "help" || command == "--help" || command == "-h") {
-    printHelp();
+  if (parser.is_subcommand_used("help")) {
+    std::cout << parser.help().str();
     return 0;
   }
-  if (command == "version" || command == "--version") {
+  if (parser.is_subcommand_used("version")) {
     std::cout << daijin::kTheme << "Daijin v" DAIJIN_VERSION << daijin::kReset
               << "\n";
     return 0;
   }
 
+  const bool hasCommand =
+      parser.is_subcommand_used("install") ||
+      parser.is_subcommand_used("run") || parser.is_subcommand_used("remove") ||
+      parser.is_subcommand_used("register") ||
+      parser.is_subcommand_used("list") ||
+      parser.is_subcommand_used("clean-rootfs") ||
+      parser.is_subcommand_used("clean") || parser.is_subcommand_used("proot");
+  if (!hasCommand) {
+    std::cout << parser.help().str();
+    return 1;
+  }
+
   daijin::makeDirs(daijin::paths::etc);
   daijin::makeDirs(daijin::paths::var);
 
-  if (command == "proot") {
-    return daijin::prootCli(argc - 2, argv + 2);
-  }
-  if (command == "list") {
-    return handleNoArguments(argc, argv, "daijin list",
-                             daijin::listContainers);
-  }
-  if (command == "clean-rootfs" || command == "clean") {
-    return handleNoArguments(argc, argv, "daijin clean-rootfs",
-                             daijin::clearRootfs);
-  }
-  if (command == "install") {
-    return handleInstall(argc, argv);
-  }
-  if (command == "register") {
-    return handleRegister(argc, argv);
-  }
-  if (command == "run" || command == "remove") {
-    ParsedArguments parsed;
-    if (!parseArguments(argc, argv, 2, {}, parsed)) {
-      printHelp();
+  if (parser.is_subcommand_used("install")) {
+    PullRequest request;
+    std::string backend;
+    if (installParser.is_subcommand_used("docker")) {
+      request.source = RootfsSource::Docker;
+      request.image = daijin::trim(dockerParser.get<std::string>("image"));
+      request.tag = daijin::trim(dockerParser.get<std::string>("tag"));
+      request.name = nameOf(dockerParser);
+      backend = backendOf(dockerParser);
+    } else if (installParser.is_subcommand_used("lxc")) {
+      request.source = RootfsSource::Lxc;
+      request.distro = daijin::trim(lxcParser.get<std::string>("distro"));
+      request.version = daijin::trim(lxcParser.get<std::string>("version"));
+      request.name = nameOf(lxcParser);
+      backend = backendOf(lxcParser);
+    } else if (installParser.is_subcommand_used("rootfstool")) {
+      request.source = RootfsSource::Rootfstool;
+      request.mirror =
+          daijin::trim(rootfstoolParser.get<std::string>("mirror"));
+      request.distro =
+          daijin::trim(rootfstoolParser.get<std::string>("distro"));
+      request.version =
+          daijin::trim(rootfstoolParser.get<std::string>("version"));
+      request.name = nameOf(rootfstoolParser);
+      backend = backendOf(rootfstoolParser);
+    } else {
+      daijin::printError(
+          "install requires a source: docker, lxc or rootfstool");
       return 1;
     }
-    if (command == "run") {
-      return handleSingleName(parsed.positional, "daijin run <name>",
-                              daijin::runContainer);
-    }
-    return handleSingleName(parsed.positional, "daijin remove <name>",
-                            daijin::removeContainer);
+
+    daijin::CreateRequest createRequest;
+    createRequest.rootfs = request;
+    createRequest.backend = daijin::trim(backend);
+    return daijin::createContainer(createRequest);
   }
 
-  daijin::printError("Unknown command: " + command);
-  printHelp();
+  if (parser.is_subcommand_used("run")) {
+    return daijin::runContainer(
+        daijin::trim(runParser.get<std::string>("name")));
+  }
+  if (parser.is_subcommand_used("remove")) {
+    return daijin::removeContainer(
+        daijin::trim(removeParser.get<std::string>("name")));
+  }
+  if (parser.is_subcommand_used("register")) {
+    return daijin::registerContainer(
+        daijin::trim(registerParser.get<std::string>("name")),
+        daijin::trim(registerParser.get<std::string>("path")),
+        backendOf(registerParser));
+  }
+  if (parser.is_subcommand_used("list")) {
+    return daijin::listContainers();
+  }
+  if (parser.is_subcommand_used("clean-rootfs") ||
+      parser.is_subcommand_used("clean")) {
+    return daijin::clearRootfs();
+  }
+  if (parser.is_subcommand_used("proot")) {
+    daijin::ProotOptions options;
+    options.containerDir = prootParser.get<std::string>("--root-dir");
+    auto extraArgs = prootParser.present<std::string>("--extra-args");
+    options.extraArgs = extraArgs.value_or("");
+    if (auto command =
+            prootParser.present<std::vector<std::string>>("command")) {
+      options.command = *command;
+    }
+    return daijin::launchProot(options, true);
+  }
+
+  std::cout << parser.help().str();
   return 1;
 }

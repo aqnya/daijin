@@ -42,14 +42,6 @@ std::string prootExecutable() {
   return "proot";
 }
 
-void printUsage() {
-  std::cout << kRed
-            << "Unknown option, usage:\n"
-            << "daijin proot <-r [container_dir]> [-e \"extra args\"] "
-               "[COMMAND...ARGS...]"
-            << kReset << "\n";
-}
-
 } // namespace
 
 std::vector<std::string> buildProotCommand(const ProotOptions &options) {
@@ -101,42 +93,6 @@ int launchProot(const ProotOptions &options, bool replaceProcess) {
   RunOptions opts;
   opts.unsetLdPreload = true;
   return run(command, opts).status;
-}
-
-int prootCli(int argc, char **argv) {
-  ProotOptions options;
-  bool haveContainer = false;
-  for (int i = 0; i < argc;) {
-    std::string arg = argv[i];
-    if (arg == "--root-dir" || arg == "-r") {
-      if (i + 1 >= argc) {
-        printUsage();
-        return 1;
-      }
-      options.containerDir = argv[i + 1];
-      haveContainer = true;
-      i += 2;
-    } else if (arg == "--extra-args" || arg == "-e") {
-      if (i + 1 >= argc) {
-        printUsage();
-        return 1;
-      }
-      options.extraArgs = argv[i + 1];
-      i += 2;
-    } else {
-      if (!haveContainer) {
-        printUsage();
-        return 1;
-      }
-      options.command.assign(argv + i, argv + argc);
-      return launchProot(options, true);
-    }
-  }
-  if (!haveContainer) {
-    printError("container_dir is not set!");
-    return 1;
-  }
-  return launchProot(options, true);
 }
 
 } // namespace daijin
