@@ -13,11 +13,15 @@
 // limitations under the License.
 #pragma once
 
+#include <string>
+
 namespace daijin {
 
-int runContainer();
-int removeContainer();
-int registerContainer(bool rooted);
+int runContainer(const std::string &name);
+int removeContainer(const std::string &name);
+int registerContainer(const std::string &name, const std::string &path,
+                      const std::string &backend);
 int clearRootfs();
+int listContainers();
 
 } // namespace daijin

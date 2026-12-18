@@ -17,6 +17,28 @@
 
 namespace daijin {
 
+enum class RootfsSource {
+  Docker,
+  Lxc,
+  Rootfstool,
+};
+
+struct PullRequest {
+  RootfsSource source = RootfsSource::Docker;
+  // Docker source.
+  std::string image;
+  std::string tag;
+  // LXC and rootfstool sources.
+  std::string distro;
+  std::string version;
+  // rootfstool source.
+  std::string mirror;
+  // Optional container name. A distro-version-time name is generated when empty.
+  std::string name;
+  // Run the rurima pull command through sudo.
+  bool pullWithSudo = false;
+};
+
 struct PulledRootfs {
   std::string distro;
   std::string version;
@@ -26,10 +48,7 @@ struct PulledRootfs {
   std::string rootfsPath;
 };
 
-// Interactively runs `rurima docker| lxc pull`, mirroring rurima_pull.sh.
-PulledRootfs pullWithRurima();
-
-// Interactively runs rootfstool, mirrors create_rootfstool.sh's pull_rootfs.
-PulledRootfs pullWithRootfstool();
+// Fetches a rootfs without any interactive prompts.
+PulledRootfs pullRootfs(const PullRequest &request);
 
 } // namespace daijin

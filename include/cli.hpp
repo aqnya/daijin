@@ -13,7 +13,6 @@
 // limitations under the License.
 #pragma once
 
-#include <optional>
 #include <string>
 #include <sys/stat.h>
 #include <vector>
@@ -50,13 +49,6 @@ RunResult run(const std::vector<std::string> &args, RunOptions opts = {});
 
 // Runs an external command and captures its stdout.
 RunResult capture(const std::vector<std::string> &args);
-
-// Prompts until an integer in [lo, hi] is entered.
-int selectRange(const std::string &prompt, int lo, int hi);
-
-// Reads one line from stdin without buffering extra input, so that child
-// processes can keep reading from the same stdin. Returns nullopt on EOF.
-std::optional<std::string> promptLine(const std::string &prompt);
 
 std::string trim(std::string s);
 std::vector<std::string> splitWords(const std::string &s);

@@ -18,7 +18,7 @@ cmake -S . -B build-cpp -DCMAKE_BUILD_TYPE=Release
 cmake --build build-cpp
 ```
 `src/share/fixup.sh` remains a shell script because it runs inside the container; it is embedded into the binary at build time and executed during container setup.
-The old `proot_start.sh` is replaced by `daijin proot`.
+The old `proot_start.sh` is replaced by `daijin proot`. All operations are explicit non-interactive commands (see the usage section in `README.md` or run `daijin help`); there is no interactive menu.
 Third-party source projects (rurima, rootfstool, libcap and libseccomp) live under `third_party/`.
 [.github/workflows/release.yml](.github/workflows/release.yml) cross-compiles libcap, libseccomp, rurima and daijin with the Android NDK from those sources, then assembles `aarch64` and `x86_64` `.deb` packages when a release is published (or when manually dispatched) and uploads them to the release. The local `build.sh` still builds the package inside Termux and uses the prebuilt rurima release. The NDK build also needs `autoconf`, `automake`, `libtool` and `gperf` on the build host.
 ## How to create a container manually:

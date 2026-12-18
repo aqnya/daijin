@@ -16,7 +16,6 @@
 #include <algorithm>
 #include <cctype>
 #include <cerrno>
-#include <charconv>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
@@ -154,51 +153,6 @@ std::string trim(std::string s) {
     --end;
   }
   return s.substr(begin, end - begin);
-}
-
-std::optional<std::string> promptLine(const std::string &prompt) {
-  if (!prompt.empty()) {
-    std::cout << prompt << std::flush;
-  }
-  std::string line;
-  bool gotAny = false;
-  while (true) {
-    char ch = 0;
-    ssize_t count = ::read(STDIN_FILENO, &ch, 1);
-    if (count <= 0) {
-      if (!gotAny) {
-        return std::nullopt;
-      }
-      break;
-    }
-    gotAny = true;
-    if (ch == '\n') {
-      break;
-    }
-    if (ch == '\r') {
-      continue;
-    }
-    line.push_back(ch);
-  }
-  return line;
-}
-
-int selectRange(const std::string &prompt, int lo, int hi) {
-  while (true) {
-    auto line = promptLine(prompt);
-    if (!line) {
-      std::cerr << "\n";
-      std::exit(1);
-    }
-    std::string value = trim(*line);
-    int number = 0;
-    auto parsed = std::from_chars(value.data(), value.data() + value.size(),
-                                  number);
-    if (parsed.ec == std::errc() && parsed.ptr == value.data() + value.size() &&
-        number >= lo && number <= hi) {
-      return number;
-    }
-  }
 }
 
 std::vector<std::string> splitWords(const std::string &s) {

@@ -19,19 +19,11 @@
 #include "proot.hpp"
 #include "pull.hpp"
 
-#include <iostream>
-#include <unistd.h>
-
 namespace daijin {
 namespace {
 
-std::string pickBackend(bool rooted) {
-  if (!rooted) {
-    return "proot";
-  }
-  std::cout << kTheme << "[1] ruri \n[2] proot\n" << kReset;
-  int backend = selectRange("choose the backend: ", 1, 2);
-  return backend == 1 ? "ruri" : "proot";
+bool validBackend(const std::string &backend) {
+  return backend == "ruri" || backend == "proot";
 }
 
 void writeRuriConfig(const std::string &configPath,
@@ -73,45 +65,35 @@ void setupProotContainer(const PulledRootfs &pulled) {
 
 } // namespace
 
-int createRurimaWithBackend(const std::string &backend) {
-  makeDirs(paths::containers);
-  PulledRootfs pulled = pullWithRurima();
-  if (backend == "ruri") {
-    setupRuriContainer(pulled, false);
-  } else {
-    setupProotContainer(pulled);
+int createContainer(const CreateRequest &request) {
+  if (!validBackend(request.backend)) {
+    printError("Invalid backend: " + request.backend);
+    return 1;
   }
-  return 0;
-}
 
-int createWithRurima(bool rooted) {
-  std::string backend = pickBackend(rooted);
-  if (backend == "ruri" && geteuid() != 0) {
-    // The original create_rurima.sh re-executed itself through sudo so that
-    // rurima can write the container inside Termux's home as root.
-    std::string exe = currentExePath();
-    if (exe.empty()) {
-      exe = "daijin";
+  bool useSudo = request.backend == "ruri";
+  makeDirs(paths::containers, useSudo);
+
+  PullRequest pullRequest = request.rootfs;
+  if (useSudo && pullRequest.source != RootfsSource::Rootfstool) {
+    pullRequest.pullWithSudo = true;
+  }
+  PulledRootfs pulled = pullRootfs(pullRequest);
+
+  if (pullRequest.source == RootfsSource::Rootfstool) {
+    makeDirs(pulled.containerDir, useSudo);
+    RunOptions extractOpts;
+    extractOpts.sudo = useSudo;
+    auto extract = run({"tar", "-xJf", pulled.rootfsPath, "-C",
+                        pulled.containerDir},
+                       extractOpts);
+    if (extract.status != 0) {
+      printError("Failed to extract rootfs");
+      return 1;
     }
-    RunOptions opts;
-    opts.sudo = true;
-    return run({exe, "__create-rurima-ruri"}, opts).status;
   }
-  return createRurimaWithBackend(backend);
-}
 
-int createWithRootfstool(bool rooted) {
-  std::string backend = pickBackend(rooted);
-  PulledRootfs pulled = pullWithRootfstool();
-  bool useSudo = backend == "ruri";
-
-  makeDirs(pulled.containerDir, useSudo);
-  RunOptions extractOpts;
-  extractOpts.sudo = useSudo;
-  (void)run({"tar", "-xJf", pulled.rootfsPath, "-C", pulled.containerDir},
-            extractOpts);
-
-  if (backend == "ruri") {
+  if (useSudo) {
     setupRuriContainer(pulled, true);
   } else {
     setupProotContainer(pulled);

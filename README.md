@@ -17,6 +17,21 @@ Currently, the only useful things here are:
 
 `daijin proot` - run a proot container; replaces the old `proot_start.sh`.
 
+# Command line usage:
+Daijin uses explicit non-interactive commands; the interactive menu has been removed.
+```
+daijin install docker <image> <tag> [--backend ruri|proot] [--name NAME]
+daijin install lxc <distro> <version> [--backend ruri|proot] [--name NAME]
+daijin install rootfstool <mirror> <distro> <version> [--backend ruri|proot] [--name NAME]
+daijin list
+daijin run <name>
+daijin remove <name>
+daijin register <name> <path> [--backend ruri|proot]
+daijin clean-rootfs
+daijin proot -r <dir> [-e "extra args"] [COMMAND...]
+```
+The default backend is `proot`. Run `daijin help` for details.
+
 #TODO: dummy files used by proot container are too old.
 
 <p align="center">「意味をいくつ越えれば僕らは辿りつけるのかな</p>

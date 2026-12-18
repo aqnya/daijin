@@ -13,14 +13,19 @@
 // limitations under the License.
 #pragma once
 
+#include "pull.hpp"
+
 #include <string>
 
 namespace daijin {
 
-int createWithRurima(bool rooted);
-int createWithRootfstool(bool rooted);
+struct CreateRequest {
+  PullRequest rootfs;
+  // "ruri" or "proot".
+  std::string backend = "proot";
+};
 
-// Used after re-executing ourselves through sudo.
-int createRurimaWithBackend(const std::string &backend);
+// Creates a container from an already specified rootfs request.
+int createContainer(const CreateRequest &request);
 
 } // namespace daijin
