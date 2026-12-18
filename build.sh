@@ -13,6 +13,8 @@
 # limitations under the License.
 #
 
+set -e
+
 # Install dependencies.
 export DEBIAN_FRONTEND=noninteractive
 printf "\033[1;38;2;254;228;208m"
@@ -41,16 +43,36 @@ mkdir -p build/data/data/com.termux/files/usr/etc
 # Copy dpkg config file.
 cp -r dpkg-conf/* build/DEBIAN/
 chmod -R 755 build/DEBIAN
-# Compile rurima.
-cd src/rurima
-git submodule update --init
-./configure -s
-make
-cp rurima ../../build/data/data/com.termux/files/usr/bin/
-echo "echo -e \"\033[33mruri is built-in in rurima now, please use \033[32mrurima r\033[33m instead\033[0m\"" >../../build/data/data/com.termux/files/usr/bin/ruri
-chmod 777 ../../build/data/data/com.termux/files/usr/bin/ruri
+# Download the prebuilt rurima release.
+arch=$(dpkg --print-architecture)
+case "$arch" in
+  aarch64) RURIMA_ASSET="aarch64.tar" ;;
+  x86_64) RURIMA_ASSET="x86_64.tar" ;;
+  arm) RURIMA_ASSET="armv7.tar" ;;
+  i686) RURIMA_ASSET="i386.tar" ;;
+  *)
+    echo "error: unsupported architecture: $arch" >&2
+    exit 1
+    ;;
+esac
+RURIMA_VERSION="${RURIMA_VERSION:-v0.9.2}"
+rurima_tmp=$(mktemp -d)
+RURIMA_URL="${RURIMA_URL:-https://github.com/RuriOSS/rurima/releases/download/${RURIMA_VERSION}/${RURIMA_ASSET}}"
+curl -fL --retry 3 --retry-delay 5 -o "$rurima_tmp/$RURIMA_ASSET" "$RURIMA_URL"
+tar -xf "$rurima_tmp/$RURIMA_ASSET" -C "$rurima_tmp"
+rurima_bin=$(find -L "$rurima_tmp" -type f -name rurima -print -quit)
+if [ -z "$rurima_bin" ]; then
+  echo "error: rurima binary not found in $RURIMA_ASSET" >&2
+  exit 1
+fi
+cp "$rurima_bin" build/data/data/com.termux/files/usr/bin/rurima
+rm -rf "$rurima_tmp"
+cat > build/data/data/com.termux/files/usr/bin/ruri <<'STUB'
+#!/data/data/com.termux/files/usr/bin/bash
+echo -e "\033[33mruri is built-in in rurima now, please use \033[32mrurima r\033[33m instead\033[0m"
+STUB
 # Copy rootfstool.
-cd ../rootfstool
+cd third_party/rootfstool
 termux-fix-shebang rootfstool
 cp rootfstool ../../build/data/data/com.termux/files/usr/bin/
 # Return to root dir.
@@ -73,7 +95,6 @@ cd build
 # Set build info.
 size=$(du -s . | awk '{printf $1}')
 sed -i "s/\[size\]/${size}/" DEBIAN/control
-arch=$(dpkg --print-architecture)
 sed -i "s/\[arch\]/${arch}/" DEBIAN/control
 # Build deb.
 dpkg -b . ../daijin-${arch}.deb
