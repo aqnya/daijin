@@ -4,3 +4,5 @@ build-cpp
 dist/
 build-ndk-*
 build-deb-*
+__pycache__/
+*.pyc
