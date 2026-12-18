@@ -15,9 +15,11 @@
 
 #include "cli.hpp"
 #include "paths.hpp"
+#include "proot_binary.hpp"
 
 #include <cstdio>
 #include <cstdlib>
+#include <filesystem>
 #include <iostream>
 #include <unistd.h>
 
@@ -34,10 +36,47 @@ const char *const kProcFiles[] = {
     "zoneinfo",
 };
 
+bool extractEmbeddedProot(std::string &path) {
+  if (kProotBinarySize == 0) {
+    return false;
+  }
+  std::string directory = paths::prefix + "/libexec/daijin";
+  path = directory + "/proot";
+  makeDirs(directory, false);
+
+  std::string temporary =
+      path + "." + std::to_string(static_cast<long>(getpid())) + ".tmp";
+  std::string data(reinterpret_cast<const char *>(kProotBinary),
+                   kProotBinarySize);
+  writeTextFile(temporary, data, false);
+
+  std::error_code ec;
+  auto size = std::filesystem::file_size(temporary, ec);
+  if (ec || size != kProotBinarySize) {
+    std::filesystem::remove(temporary, ec);
+    return false;
+  }
+  chmodPath(temporary, 0700, false);
+  std::filesystem::rename(temporary, path, ec);
+  if (ec) {
+    std::filesystem::remove(temporary, ec);
+    return false;
+  }
+  return true;
+}
+
 std::string prootExecutable() {
+  std::string embedded;
+  if (extractEmbeddedProot(embedded)) {
+    return embedded;
+  }
+
   const std::string bundled = paths::prefix + "/bin/daijin-proot";
   if (access(bundled.c_str(), X_OK) == 0) {
     return bundled;
+  }
+  if (kProotBinarySize > 0) {
+    printError("Failed to extract the embedded proot binary");
   }
   return "proot";
 }
@@ -84,6 +123,10 @@ std::vector<std::string> buildProotCommand(const ProotOptions &options) {
 }
 
 int launchProot(const ProotOptions &options, bool replaceProcess) {
+  std::error_code ec;
+  std::filesystem::create_directories(paths::tmp, ec);
+  setenv("PROOT_TMP_DIR", paths::tmp.c_str(), 0);
+
   std::vector<std::string> command = buildProotCommand(options);
   std::cout << kReset << std::flush;
   if (replaceProcess) {

@@ -168,15 +168,10 @@ fi
     LDFLAGS="-L$DEPS_DIR/lib" \
     make -C src -j"$(nproc)" \
       "${PROOT_MAKE_ARGS[@]}" \
-      PROOT_WITH_LIBANDROID_SHMEM=true \
-      PROOT_UNBUNDLE_LOADER="/data/data/com.termux/files/usr/libexec/daijin/proot"
+      PROOT_WITH_LIBANDROID_SHMEM=true
 )
 if [ ! -x "$WORK_DIR/proot/src/proot" ]; then
   echo "error: proot binary was not built" >&2
-  exit 1
-fi
-if [ ! -f "$WORK_DIR/proot/src/loader/loader" ]; then
-  echo "error: proot loader was not built" >&2
   exit 1
 fi
 
@@ -198,6 +193,7 @@ cmake -S "$ROOT_DIR" -B "$WORK_DIR/daijin" \
   -DANDROID_ABI="$ANDROID_ABI" \
   -DANDROID_PLATFORM="android-$API_LEVEL" \
   -DANDROID_STL=c++_static \
+  -DDAIJIN_PROOT_BINARY="$WORK_DIR/proot/src/proot" \
   -DCMAKE_BUILD_TYPE=Release
 cmake --build "$WORK_DIR/daijin" -j"$(nproc)"
 
@@ -212,13 +208,6 @@ chmod -R 755 "$STAGE_DIR/DEBIAN"
 
 cp "$WORK_DIR/daijin/daijin" "$PREFIX_DIR/bin/daijin"
 cp "$WORK_DIR/rurima-build/rurima" "$PREFIX_DIR/bin/rurima"
-cp "$WORK_DIR/proot/src/proot" "$PREFIX_DIR/bin/daijin-proot"
-mkdir -p "$PREFIX_DIR/libexec/daijin/proot"
-cp "$WORK_DIR/proot/src/loader/loader"   "$PREFIX_DIR/libexec/daijin/proot/loader"
-if [ -f "$WORK_DIR/proot/src/loader/loader-m32" ]; then
-  cp "$WORK_DIR/proot/src/loader/loader-m32"     "$PREFIX_DIR/libexec/daijin/proot/loader32"
-fi
-chmod 755 "$PREFIX_DIR/libexec/daijin/proot/"*
 cat > "$PREFIX_DIR/bin/ruri" <<'STUB'
 #!/data/data/com.termux/files/usr/bin/bash
 echo -e "\033[33mruri is built-in in rurima now, please use \033[32mrurima r\033[33m instead\033[0m"
