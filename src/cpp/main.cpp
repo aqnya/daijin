@@ -62,33 +62,7 @@ std::string nameOf(const argparse::ArgumentParser &parser) {
 int main(int argc, char **argv) {
   argparse::ArgumentParser parser("daijin", "Daijin v" DAIJIN_VERSION);
   parser
-      .add_description("Daijin container manager. No interactive prompts are "
-                       "used.")
-      .add_epilog(
-          "Command usage:\n"
-          "  daijin install docker <image> <tag> [--backend ruri|proot] [--name NAME]\n"
-          "  daijin install lxc <distro> <version> [--backend ruri|proot] [--name NAME]\n"
-          "  daijin install rootfstool <mirror> <distro> <version> \\\n"
-          "        [--backend ruri|proot] [--name NAME]\n"
-          "  daijin run <name>\n"
-          "  daijin remove <name>\n"
-          "  daijin register <name> <path> [--backend ruri|proot]\n"
-          "  daijin list\n"
-          "  daijin clean-rootfs\n"
-          "  daijin proot -r <dir> [-e \"extra args\"] [COMMAND...]\n"
-          "  daijin help\n"
-          "  daijin version\n"
-          "\n"
-          "Options:\n"
-          "  --backend ruri|proot  Container backend (default: proot)\n"
-          "  --name NAME           Container name (default: <distro>-<version>-<time>)\n"
-          "\n"
-          "Examples:\n"
-          "  daijin install docker alpine latest\n"
-          "  daijin install lxc alpine 3.20 --backend ruri\n"
-          "  daijin install rootfstool <mirror> alpine edge --name my-alpine\n"
-          "  daijin run my-alpine\n"
-          "  daijin proot -r ./rootfs /bin/sh");
+      .add_description("Daijin container manager");
 
   argparse::ArgumentParser installParser(
       "install", "Daijin v" DAIJIN_VERSION,
