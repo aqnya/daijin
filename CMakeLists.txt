@@ -1,4 +1,4 @@
-# Copyright 2024 moe-hacker
+# Copyright 2024 RuriOSS
 #
 # Licensed under the Apache License, Version 2.0 (the "License");
 # you may not use this file except in compliance with the License.
@@ -32,23 +32,26 @@ add_custom_command(
   OUTPUT "${FIXUP_HEADER}"
   COMMAND ${CMAKE_COMMAND} -E make_directory "${GENERATED_DIR}"
   COMMAND ${CMAKE_COMMAND}
-          -DFIXUP_SOURCE=${CMAKE_CURRENT_SOURCE_DIR}/src/share/fixup.sh
+          -DFIXUP_SOURCE=${CMAKE_CURRENT_SOURCE_DIR}/share/fixup.sh
           -DFIXUP_HEADER=${FIXUP_HEADER}
           -P ${CMAKE_CURRENT_SOURCE_DIR}/cmake/embed_fixup.cmake
   DEPENDS
-    ${CMAKE_CURRENT_SOURCE_DIR}/src/share/fixup.sh
+    ${CMAKE_CURRENT_SOURCE_DIR}/share/fixup.sh
     ${CMAKE_CURRENT_SOURCE_DIR}/cmake/embed_fixup.cmake
-  COMMENT "Embedding src/share/fixup.sh")
+  COMMENT "Embedding share/fixup.sh")
 
 add_executable(daijin
-  src/cpp/cli.cpp
-  src/cpp/commands.cpp
-  src/cpp/config.cpp
-  src/cpp/create.cpp
-  src/cpp/fixup.cpp
-  src/cpp/main.cpp
-  src/cpp/proot.cpp
-  src/cpp/pull.cpp
+  src/cli.cpp
+  src/commands.cpp
+  src/config.cpp
+  src/create.cpp
+  src/fixup.cpp
+  src/main.cpp
+  src/proot.cpp
+  src/pull.cpp
+  src/registry.cpp
+  src/sroot.cpp
+  src/ui.cpp
   "${FIXUP_HEADER}")
 
 target_include_directories(daijin PRIVATE include "${GENERATED_DIR}"
@@ -59,4 +62,21 @@ target_compile_definitions(daijin PRIVATE
   DAIJIN_VERSION="${DAIJIN_VERSION}")
 target_compile_options(daijin PRIVATE -Wall -Wextra)
 
+option(DAIJIN_STRIP "Strip the daijin binary" ON)
+if(DAIJIN_STRIP)
+  target_link_options(daijin PRIVATE -s)
+endif()
+
 install(TARGETS daijin RUNTIME DESTINATION bin)
+
+# Build the bundled sroot backend together with daijin.
+set(SROOT_BUILD_TESTS OFF CACHE BOOL "Build sroot tests" FORCE)
+add_subdirectory(third_party/sroot)
+set_target_properties(sroot PROPERTIES
+  RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}")
+set_target_properties(sroot_shim PROPERTIES
+  LIBRARY_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}")
+if(DAIJIN_STRIP)
+  target_link_options(sroot PRIVATE -s)
+endif()
+add_dependencies(daijin sroot sroot_shim)

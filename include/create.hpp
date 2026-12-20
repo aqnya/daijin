@@ -1,4 +1,4 @@
-// Copyright 2024 moe-hacker
+// Copyright 2024 RuriOSS
 //
 // Licensed under the Apache License, Version 2.0 (the "License");
 // you may not use this file except in compliance with the License.
@@ -21,8 +21,8 @@ namespace daijin {
 
 struct CreateRequest {
   PullRequest rootfs;
-  // "ruri" or "proot".
-  std::string backend = "proot";
+  // "proot" or "sroot".
+  std::string backend = "sroot";
 };
 
 // Creates a container from an already specified rootfs request.

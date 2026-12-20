@@ -1,4 +1,4 @@
-// Copyright 2024 moe-hacker
+// Copyright 2024 RuriOSS
 //
 // Licensed under the Apache License, Version 2.0 (the "License");
 // you may not use this file except in compliance with the License.
@@ -20,7 +20,6 @@ namespace daijin {
 enum class RootfsSource {
   Docker,
   Lxc,
-  Rootfstool,
 };
 
 struct PullRequest {
@@ -28,15 +27,11 @@ struct PullRequest {
   // Docker source.
   std::string image;
   std::string tag;
-  // LXC and rootfstool sources.
+  // LXC source.
   std::string distro;
   std::string version;
-  // rootfstool source.
-  std::string mirror;
   // Optional container name. A distro-version-time name is generated when empty.
   std::string name;
-  // Run the rurima pull command through sudo.
-  bool pullWithSudo = false;
 };
 
 struct PulledRootfs {
@@ -44,8 +39,6 @@ struct PulledRootfs {
   std::string version;
   std::string name;
   std::string containerDir;
-  // Only set by the rootfstool path.
-  std::string rootfsPath;
 };
 
 // Fetches a rootfs without any interactive prompts.

@@ -1,4 +1,4 @@
-// Copyright 2024 moe-hacker
+// Copyright 2024 RuriOSS
 //
 // Licensed under the Apache License, Version 2.0 (the "License");
 // you may not use this file except in compliance with the License.
@@ -18,12 +18,6 @@
 #include <vector>
 
 namespace daijin {
-
-// Colors used by the original shell implementation.
-inline constexpr const char *kTheme = "\033[1;38;2;254;228;208m";
-inline constexpr const char *kReset = "\033[0m";
-inline constexpr const char *kRed = "\033[31m";
-inline constexpr const char *kYellow = "\033[33m";
 
 struct EnvironmentVariable {
   std::string name;
@@ -78,8 +72,6 @@ void chmodPath(const std::string &path, mode_t mode, bool asRoot = false);
 void makeDirs(const std::string &path, bool asRoot = false);
 bool pathExists(const std::string &path);
 
-void printError(const std::string &message);
-void printTheme(const std::string &message);
 [[noreturn]] void fail();
 
 } // namespace daijin

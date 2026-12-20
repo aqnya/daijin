@@ -1,4 +1,4 @@
-// Copyright 2024 moe-hacker
+// Copyright 2024 RuriOSS
 //
 // Licensed under the Apache License, Version 2.0 (the "License");
 // you may not use this file except in compliance with the License.
@@ -13,14 +13,19 @@
 // limitations under the License.
 #pragma once
 
+#include <optional>
 #include <string>
 
 namespace daijin {
+
+struct ContainerConfigUpdate;
 
 int runContainer(const std::string &name);
 int removeContainer(const std::string &name);
 int registerContainer(const std::string &name, const std::string &path,
                       const std::string &backend);
+int configureContainer(const std::string &name,
+                       const ContainerConfigUpdate &update);
 int clearRootfs();
 int listContainers();
 

@@ -1,4 +1,4 @@
-// Copyright 2024 moe-hacker
+// Copyright 2024 RuriOSS
 //
 // Licensed under the Apache License, Version 2.0 (the "License");
 // you may not use this file except in compliance with the License.
@@ -32,10 +32,11 @@ namespace daijin::paths {
 inline const std::string prefix = DAIJIN_PREFIX;
 inline const std::string home = DAIJIN_HOME;
 inline const std::string share = prefix + "/share/daijin";
-inline const std::string var = prefix + "/var/daijin";
+inline const std::string var = home + "/.local/share/daijin";
 inline const std::string containers = var + "/containers";
-inline const std::string rootfs = var + "/rootfs";
+inline const std::string rootfs = var;
 inline const std::string tmp = prefix + "/tmp";
 inline const std::string etc = prefix + "/etc/daijin";
+inline const std::string config = etc + "/config.conf";
 
 } // namespace daijin::paths

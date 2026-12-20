@@ -1,7 +1,6 @@
 #!/usr/bin/env bash
-# Builds daijin and rurima with the Android NDK. libcap and libseccomp are
-# cross-compiled from the vendored sources under third_party/, then a Termux
-# .deb package is assembled.
+# Builds daijin and sroot with the Android NDK, then a Termux .deb package is
+# assembled.
 #
 # Usage: scripts/build-release-ndk.sh <termux-arch> <android-abi>
 #   e.g. scripts/build-release-ndk.sh aarch64 arm64-v8a
@@ -57,26 +56,7 @@ if [ -z "$NDK" ]; then
 fi
 echo "Using Android NDK: $NDK"
 
-TOOLCHAIN_DIR="$(find "$NDK/toolchains/llvm/prebuilt" -mindepth 1 -maxdepth 1 -type d | head -n 1)"
-if [ -z "$TOOLCHAIN_DIR" ]; then
-  echo "error: NDK LLVM toolchain not found" >&2
-  exit 1
-fi
-
-CC="$TOOLCHAIN_DIR/bin/${ANDROID_TRIPLE}${API_LEVEL}-clang"
-AR="$TOOLCHAIN_DIR/bin/llvm-ar"
-RANLIB="$TOOLCHAIN_DIR/bin/llvm-ranlib"
-STRIP="$TOOLCHAIN_DIR/bin/llvm-strip"
-OBJCOPY="$TOOLCHAIN_DIR/bin/llvm-objcopy"
-for tool in "$CC" "$AR" "$RANLIB" "$STRIP" "$OBJCOPY"; do
-  if [ ! -x "$tool" ]; then
-    echo "error: missing NDK tool: $tool" >&2
-    exit 1
-  fi
-done
-
 WORK_DIR="$ROOT_DIR/build-ndk-$TERMUX_ARCH"
-DEPS_DIR="$WORK_DIR/deps"
 STAGE_DIR="$ROOT_DIR/build-deb-$TERMUX_ARCH"
 rm -rf "$WORK_DIR" "$STAGE_DIR"
 cleanup() {
@@ -85,44 +65,6 @@ cleanup() {
 trap cleanup EXIT
 
 mkdir -p "$WORK_DIR"
-
-# Work on copies so the third_party sources stay clean.
-cp -a "$ROOT_DIR/third_party/libcap" "$WORK_DIR/libcap"
-cp -a "$ROOT_DIR/third_party/libseccomp" "$WORK_DIR/libseccomp"
-cp -a "$ROOT_DIR/third_party/rurima" "$WORK_DIR/rurima"
-# Bionic's libc already provides pthread; the NDK does not ship libpthread.
-sed -i '/^[[:space:]]*pthread[[:space:]]*$/d' "$WORK_DIR/rurima/CMakeLists.txt"
-
-echo "Building libcap..."
-make -C "$WORK_DIR/libcap/libcap" -j"$(nproc)" \
-  CC="$CC" AR="$AR" RANLIB="$RANLIB" OBJCOPY="$OBJCOPY" \
-  BUILD_CC=gcc \
-  GOLANG=no PTHREADS=no PAM_CAP=no SHARED=no DYNAMIC=no USE_GPERF=no \
-  prefix="$DEPS_DIR" lib=lib install
-
-echo "Building libseccomp..."
-(
-  cd "$WORK_DIR/libseccomp"
-  ./autogen.sh
-  ./configure --host="$ANDROID_TRIPLE" --prefix="$DEPS_DIR" \
-    --disable-shared --enable-static \
-    CC="$CC" AR="$AR" RANLIB="$RANLIB" STRIP="$STRIP" \
-    CFLAGS="-O2 -fPIC"
-  make -j"$(nproc)"
-  make install
-)
-
-echo "Building rurima..."
-cmake -S "$WORK_DIR/rurima" -B "$WORK_DIR/rurima-build" \
-  -DCMAKE_TOOLCHAIN_FILE="$NDK/build/cmake/android.toolchain.cmake" \
-  -DANDROID_ABI="$ANDROID_ABI" \
-  -DANDROID_PLATFORM="android-$API_LEVEL" \
-  -DANDROID_DISABLE_FORMAT_STRING_CHECKS=ON \
-  -DCMAKE_BUILD_TYPE=Release \
-  -DCMAKE_C_FLAGS="-I$DEPS_DIR/include" \
-  -DCAP_LIB="$DEPS_DIR/lib/libcap.a" \
-  -DSECCOMP_LIB="$DEPS_DIR/lib/libseccomp.a"
-cmake --build "$WORK_DIR/rurima-build" -j"$(nproc)"
 
 echo "Building daijin..."
 cmake -S "$ROOT_DIR" -B "$WORK_DIR/daijin" \
@@ -137,23 +79,17 @@ cmake --build "$WORK_DIR/daijin" -j"$(nproc)"
 PREFIX_DIR="$STAGE_DIR/data/data/com.termux/files/usr"
 mkdir -p "$STAGE_DIR/DEBIAN" \
   "$PREFIX_DIR/bin" \
+  "$PREFIX_DIR/lib" \
   "$PREFIX_DIR/share/daijin/proc" \
   "$PREFIX_DIR/etc"
 cp -r dpkg-conf/* "$STAGE_DIR/DEBIAN/"
 chmod -R 755 "$STAGE_DIR/DEBIAN"
 
 cp "$WORK_DIR/daijin/daijin" "$PREFIX_DIR/bin/daijin"
-cp "$WORK_DIR/rurima-build/rurima" "$PREFIX_DIR/bin/rurima"
-cat > "$PREFIX_DIR/bin/ruri" <<'STUB'
-#!/data/data/com.termux/files/usr/bin/bash
-echo -e "\033[33mruri is built-in in rurima now, please use \033[32mrurima r\033[33m instead\033[0m"
-STUB
-sed '1s|^#!/usr/bin/env bash|#!/data/data/com.termux/files/usr/bin/bash|' \
-  third_party/rootfstool/rootfstool > "$PREFIX_DIR/bin/rootfstool"
-
-cp src/rurima.conf "$PREFIX_DIR/etc/rurima.conf"
-tar -xf src/share/proc.tar.xz -C "$PREFIX_DIR/share/daijin/proc/"
-cp src/share/fixup.sh "$PREFIX_DIR/share/daijin/fixup.sh"
+cp "$WORK_DIR/daijin/sroot" "$PREFIX_DIR/bin/sroot"
+cp "$WORK_DIR/daijin"/libsroot_shim*.so "$PREFIX_DIR/lib/"
+tar -xf share/proc.tar.xz -C "$PREFIX_DIR/share/daijin/proc/"
+cp share/fixup.sh "$PREFIX_DIR/share/daijin/fixup.sh"
 
 chmod 777 "$PREFIX_DIR"/bin/*
 chmod 777 "$PREFIX_DIR"/share/daijin/*.sh

@@ -1,9 +1,3 @@
-[submodule "third_party/rootfstool"]
-	path = third_party/rootfstool
-	url = https://github.com/Moe-hacker/rootfstool
-[submodule "third_party/rurima"]
-	path = third_party/rurima
-	url = https://github.com/Moe-hacker/rurima
 [submodule "third_party/libcap"]
 	path = third_party/libcap
 	url = https://git.kernel.org/pub/scm/libs/libcap/libcap.git

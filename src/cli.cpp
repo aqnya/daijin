@@ -1,4 +1,4 @@
-// Copyright 2024 moe-hacker
+// Copyright 2024 RuriOSS
 //
 // Licensed under the Apache License, Version 2.0 (the "License");
 // you may not use this file except in compliance with the License.
@@ -12,6 +12,7 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 #include "cli.hpp"
+#include "ui.hpp"
 
 #include <algorithm>
 #include <cctype>
@@ -376,16 +377,8 @@ bool pathExists(const std::string &path) {
   return std::filesystem::exists(path, ec);
 }
 
-void printError(const std::string &message) {
-  std::cerr << kRed << message << kReset << "\n";
-}
-
-void printTheme(const std::string &message) {
-  std::cout << kTheme << message << kReset << "\n";
-}
-
 void fail() {
-  printError("Daijin got an error");
+  ui::printError("Daijin got an error");
   std::exit(1);
 }
 

@@ -1,4 +1,4 @@
-// Copyright 2024 moe-hacker
+// Copyright 2024 RuriOSS
 //
 // Licensed under the Apache License, Version 2.0 (the "License");
 // you may not use this file except in compliance with the License.
@@ -18,7 +18,7 @@
 namespace daijin {
 
 // The Android/network fixup payload is embedded at build time from
-// src/share/fixup.sh. It must execute inside the container, so it stays a
+// share/fixup.sh. It must execute inside the container, so it stays a
 // shell script even though all of daijin's orchestration is C++.
 const char *fixupScript();
 

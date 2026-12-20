@@ -1,4 +1,4 @@
-// Copyright 2024 moe-hacker
+// Copyright 2024 RuriOSS
 //
 // Licensed under the Apache License, Version 2.0 (the "License");
 // you may not use this file except in compliance with the License.
@@ -14,6 +14,7 @@
 #include "proot.hpp"
 
 #include "cli.hpp"
+#include "ui.hpp"
 #include "paths.hpp"
 
 #include <cstdio>
@@ -79,7 +80,7 @@ int launchProot(const ProotOptions &options, bool replaceProcess) {
   }
   std::vector<EnvironmentVariable> environment =
       containerEnvironment("proot");
-  std::cout << kReset << std::flush;
+  std::cout << ui::kReset << std::flush;
   if (replaceProcess) {
     applyEnvironment(environment);
     std::vector<char *> raw;
