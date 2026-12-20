@@ -284,6 +284,9 @@ static void test_mutations(void) {
     check("openat O_CREAT|O_EXCL", fd >= 0, "failed");
     if (fd >= 0) {
         check("write to created file", write(fd, "new\n", 4) == 4, "write failed");
+        errno = 0;
+        long owned = syscall(SYS_fchown, fd, 0, 0);
+        check("fchown under fake root", owned == 0, "failed");
         close(fd);
         check_text("read created file", "/tmp/newfile", "new\n");
     } else {

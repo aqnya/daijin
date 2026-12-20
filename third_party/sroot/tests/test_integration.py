@@ -59,7 +59,7 @@ def create_static_root(root: Path, guest_checks: Path) -> None:
 
 def check_static(root: Path, sroot: Path, extra_args: list[str] | None = None) -> str:
     completed = run([str(sroot), "-r", str(root), "--no-shim", *(extra_args or []), "/checks"])
-    if "guest checks: 66 passed, 0 failed" not in completed.stdout:
+    if "guest checks: 67 passed, 0 failed" not in completed.stdout:
         raise TestFailure(
             "static guest checks did not report full success\n--- stdout ---\n%s\n--- stderr ---\n%s"
             % (completed.stdout, completed.stderr)
@@ -354,7 +354,7 @@ def check_nonroot(stage: Path, sroot: Path, guest_checks: Path, root: Path, shim
         "--clear-groups",
     ]
     completed = run(prefix + [str(staged_sroot), "-r", str(static_copy), "--no-shim", "/checks"])
-    if "guest checks: 66 passed, 0 failed" not in completed.stdout:
+    if "guest checks: 67 passed, 0 failed" not in completed.stdout:
         raise TestFailure(
             "non-root static checks failed\n--- stdout ---\n%s\n--- stderr ---\n%s"
             % (completed.stdout, completed.stderr)

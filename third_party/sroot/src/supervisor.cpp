@@ -170,6 +170,20 @@ void Supervisor::handle_request(const Request& request) {
         case SYS_fchownat:
             handle_fchownat(request);
             return;
+#ifdef SYS_fchown
+        case SYS_fchown: {
+            Request canonical = request;
+            canonical.nr = SYS_fchownat;
+            canonical.args[0] = request.args[0];
+            canonical.args[1] = 0;  // empty path with AT_EMPTY_PATH
+            canonical.args[2] = request.args[1];
+            canonical.args[3] = request.args[2];
+            canonical.args[4] = AT_EMPTY_PATH;
+            canonical.args[5] = 0;
+            handle_fchownat(canonical);
+            return;
+        }
+#endif
         case SYS_utimensat:
             handle_utimensat(request);
             return;

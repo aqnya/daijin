@@ -836,7 +836,11 @@ void Supervisor::handle_fchownat(const Request& request) {
     int flags = static_cast<int>(request.args[4]);
     std::string path;
     int err = 0;
-    if (!read_path(request, path_pointer, &path, &err)) {
+    // fchown(2) is canonicalized to fchownat(fd, NULL, ..., AT_EMPTY_PATH);
+    // accept the null path for that internal form.
+    const bool empty_path = path_pointer == 0 &&
+                            (flags & AT_EMPTY_PATH) != 0 && dirfd != AT_FDCWD;
+    if (!empty_path && !read_path(request, path_pointer, &path, &err)) {
         reply_error(request, err);
         return;
     }

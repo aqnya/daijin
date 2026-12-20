@@ -108,6 +108,11 @@ std::vector<int> filtered_syscall_numbers() {
     add(nrs, SYS_fchmodat2);
 #endif
     add(nrs, SYS_fchownat);
+#ifdef SYS_fchown
+    // aarch64 has the legacy fchown(2) number (libc's fchown(3), used by
+    // GNU tar, calls it directly) even though fchownat is preferred.
+    add(nrs, SYS_fchown);
+#endif
     add(nrs, SYS_utimensat);
     add(nrs, SYS_truncate);
 
