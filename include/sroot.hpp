@@ -22,7 +22,8 @@ struct SrootOptions {
   std::string containerDir;
   // Whitespace separated extra arguments passed to sroot.
   std::string extraArgs;
-  // Command and arguments executed inside the container. Empty means /bin/sh.
+  // Command and arguments executed inside the container. Empty uses the root
+  // account login shell from /etc/passwd (falling back to /bin/sh).
   std::vector<std::string> command;
 };
 

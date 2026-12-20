@@ -377,6 +377,36 @@ bool pathExists(const std::string &path) {
   return std::filesystem::exists(path, ec);
 }
 
+std::string guestRootShell(const std::string &containerDir) {
+  std::ifstream passwd(containerDir + "/etc/passwd");
+  std::string line;
+  while (std::getline(passwd, line)) {
+    if (line.empty() || line[0] == '#') {
+      continue;
+    }
+    std::vector<std::string> fields;
+    size_t start = 0;
+    while (true) {
+      size_t colon = line.find(':', start);
+      fields.push_back(line.substr(
+          start, colon == std::string::npos ? std::string::npos : colon - start));
+      if (colon == std::string::npos) {
+        break;
+      }
+      start = colon + 1;
+    }
+    if (fields.size() >= 7 && fields[2] == "0") {
+      const std::string &shell = fields[6];
+      if (!shell.empty() && shell[0] == '/' &&
+          pathExists(containerDir + shell)) {
+        return shell;
+      }
+      break;
+    }
+  }
+  return "/bin/sh";
+}
+
 void fail() {
   ui::printError("Daijin got an error");
   std::exit(1);

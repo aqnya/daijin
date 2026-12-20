@@ -95,9 +95,7 @@ std::vector<std::string> buildSrootCommand(const SrootOptions &options) {
     command.push_back(arg);
   }
   if (options.command.empty()) {
-    if (pathExists(options.containerDir + "/bin/sh")) {
-      command.push_back("/bin/sh");
-    }
+    command.push_back(guestRootShell(options.containerDir));
   } else {
     command.insert(command.end(), options.command.begin(), options.command.end());
   }

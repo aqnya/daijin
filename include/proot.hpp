@@ -22,7 +22,8 @@ struct ProotOptions {
   std::string containerDir;
   // Whitespace separated extra arguments, as in the old extra_args config.
   std::string extraArgs;
-  // Command and arguments executed inside the container. Empty means run su/sh.
+  // Command and arguments executed inside the container. Empty uses the root
+  // account login shell from /etc/passwd (falling back to /bin/sh).
   std::vector<std::string> command;
 };
 

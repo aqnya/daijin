@@ -71,6 +71,9 @@ void appendTextFile(const std::string &path, const std::string &content,
 void chmodPath(const std::string &path, mode_t mode, bool asRoot = false);
 void makeDirs(const std::string &path, bool asRoot = false);
 bool pathExists(const std::string &path);
+// Returns the configured login shell for root from the container's
+// /etc/passwd, falling back to /bin/sh.
+std::string guestRootShell(const std::string &containerDir);
 
 [[noreturn]] void fail();
 

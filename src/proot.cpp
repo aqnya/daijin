@@ -55,13 +55,7 @@ std::vector<std::string> buildProotCommand(const ProotOptions &options) {
   }
 
   if (options.command.empty()) {
-    if (pathExists(options.containerDir + "/bin/su")) {
-      command.push_back("/bin/su");
-      command.push_back("-");
-      command.push_back("root");
-    } else {
-      command.push_back("/bin/sh");
-    }
+    command.push_back(guestRootShell(options.containerDir));
   } else {
     command.insert(command.end(), options.command.begin(), options.command.end());
   }
