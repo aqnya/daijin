@@ -14,6 +14,7 @@
 #include "sroot.hpp"
 
 #include "cli.hpp"
+#include "paths.hpp"
 #include "ui.hpp"
 
 #include <cstdio>
@@ -89,7 +90,7 @@ std::string resolveSrootExecutable() {
 std::vector<std::string> buildSrootCommand(const SrootOptions &options) {
   std::vector<std::string> command = {
       "sroot", "-r", options.containerDir, "-w",
-      guestHomeDir(options.containerDir)};
+      guestHomeDir(options.containerDir), "-e", "TMPDIR=/tmp"};
   for (const auto &arg : splitShellWords(options.extraArgs)) {
     command.push_back(arg);
   }
@@ -110,6 +111,11 @@ int launchSroot(const SrootOptions &options, bool replaceProcess) {
     command[0] = resolved;
   }
   std::vector<EnvironmentVariable> environment = containerEnvironment("sroot");
+  for (auto &variable : environment) {
+    if (variable.name == "TMPDIR") {
+      variable.value = paths::tmp;
+    }
+  }
   std::cout << ui::kReset << std::flush;
   if (replaceProcess) {
     applyEnvironment(environment);

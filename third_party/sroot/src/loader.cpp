@@ -192,12 +192,23 @@ bool create_patched_loader(const std::string &loader_path,
         return false;
     }
 
+    std::vector<std::string> candidate_dirs;
     const char *tmpdir = std::getenv("TMPDIR");
-    if (tmpdir == nullptr || *tmpdir == '\0') tmpdir = "/tmp";
-    std::string pattern = std::string(tmpdir) + "/sroot-ld-XXXXXX";
-    std::vector<char> path(pattern.begin(), pattern.end());
-    path.push_back('\0');
-    int fd = ::mkstemp(path.data());
+    if (tmpdir != nullptr && *tmpdir != '\0') candidate_dirs.emplace_back(tmpdir);
+    candidate_dirs.emplace_back("/tmp");
+    size_t slash = loader_path.find_last_of('/');
+    if (slash != std::string::npos) {
+        candidate_dirs.push_back(slash == 0 ? "/" : loader_path.substr(0, slash));
+    }
+    std::vector<char> path;
+    int fd = -1;
+    for (const std::string &dir : candidate_dirs) {
+        std::string pattern = (dir == "/" ? "/" : dir + "/") + ".sroot-ld-XXXXXX";
+        path.assign(pattern.begin(), pattern.end());
+        path.push_back('\0');
+        fd = ::mkstemp(path.data());
+        if (fd >= 0) break;
+    }
     if (fd < 0) {
         if (error) *error = "mkstemp failed";
         return false;

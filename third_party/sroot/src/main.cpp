@@ -393,7 +393,7 @@ int main(int argc, char** argv) {
                 } else {
                     ::unlink(patched.c_str());
                 }
-            } else if (config.verbose) {
+            } else {
                 std::fprintf(stderr, "sroot: warning: %s\n", error.c_str());
             }
         }
