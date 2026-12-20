@@ -139,23 +139,22 @@ bool TraceeMemory::read_cstring(uint64_t address, std::string* out, size_t max, 
     }
     size_t remaining = max;
     uint64_t current = address;
-    std::vector<char> chunk;
+    char chunk[512];
     while (remaining > 0) {
         size_t page_offset = static_cast<size_t>(current & 4095);
-        size_t wanted = std::min(remaining, 4096 - page_offset);
-        chunk.resize(wanted);
+        size_t wanted = std::min(remaining, std::min(sizeof(chunk), 4096 - page_offset));
         int read_err = 0;
-        if (!read(current, chunk.data(), wanted, &read_err)) {
+        if (!read(current, chunk, wanted, &read_err)) {
             if (err) *err = read_err ? read_err : EFAULT;
             return false;
         }
         for (size_t i = 0; i < wanted; ++i) {
             if (chunk[i] == '\0') {
-                out->append(chunk.data(), i);
+                out->append(chunk, i);
                 return true;
             }
         }
-        out->append(chunk.data(), wanted);
+        out->append(chunk, wanted);
         current += wanted;
         remaining -= wanted;
     }

@@ -50,7 +50,18 @@ void Supervisor::handle_rt_sigprocmask(const Request& request) {
 // faking beyond the stat ownership remap below.
 
 Supervisor::FakeCred& Supervisor::fake_cred_for(pid_t tid) {
-    pid_t tgid = read_proc_tgid(tid);
+    // Fast path for single-threaded processes: the tid is its own tgid.
+    auto direct = fake_creds_.find(tid);
+    if (direct != fake_creds_.end()) return direct->second;
+
+    pid_t tgid;
+    auto alias = tid_to_tgid_.find(tid);
+    if (alias != tid_to_tgid_.end()) {
+        tgid = alias->second;
+    } else {
+        tgid = read_proc_tgid(tid);
+        tid_to_tgid_.emplace(tid, tgid);
+    }
     auto it = fake_creds_.find(tgid);
     if (it != fake_creds_.end()) return it->second;
 
@@ -60,8 +71,8 @@ Supervisor::FakeCred& Supervisor::fake_cred_for(pid_t tid) {
         c.rgid = c.egid = c.sgid = c.fsgid = fake_gid_;
         c.groups.push_back(fake_gid_);
     } else {
-        c.ruid = c.euid = c.suid = c.fsuid = ::getuid();
-        c.rgid = c.egid = c.sgid = c.fsgid = ::getgid();
+        c.ruid = c.euid = c.suid = c.fsuid = real_uid_;
+        c.rgid = c.egid = c.sgid = c.fsgid = real_gid_;
         int count = ::getgroups(0, nullptr);
         if (count > 0) {
             c.groups.resize(static_cast<size_t>(count));
@@ -82,14 +93,14 @@ Supervisor::FakeCred& Supervisor::fake_cred_for(pid_t tid) {
 void Supervisor::remap_stat_ids(struct stat* st) const {
     if (!fake_id_) return;
     // Files owned by the real invoking uid appear owned by the fake id.
-    if (st->st_uid == ::getuid()) st->st_uid = fake_uid_;
-    if (st->st_gid == ::getgid()) st->st_gid = fake_gid_;
+    if (st->st_uid == real_uid_) st->st_uid = fake_uid_;
+    if (st->st_gid == real_gid_) st->st_gid = fake_gid_;
 }
 
 void Supervisor::remap_statx_ids(struct statx* stx) const {
     if (!fake_id_) return;
-    if (stx->stx_uid == ::getuid()) stx->stx_uid = fake_uid_;
-    if (stx->stx_gid == ::getgid()) stx->stx_gid = fake_gid_;
+    if (stx->stx_uid == real_uid_) stx->stx_uid = fake_uid_;
+    if (stx->stx_gid == real_gid_) stx->stx_gid = fake_gid_;
 }
 
 void Supervisor::handle_fake_cred(const Request& request) {

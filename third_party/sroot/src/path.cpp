@@ -30,6 +30,38 @@ ResolvedPath make_success(std::string host, bool passthrough = false) {
     return result;
 }
 
+uint8_t resolution_cache_flags(const ResolveOptions& options) {
+    return static_cast<uint8_t>((options.follow_final ? 1u : 0u) |
+                                (options.follow_trailing ? 2u : 0u) |
+                                (options.no_symlinks ? 4u : 0u) |
+                                (options.procfs_direct ? 8u : 0u));
+}
+
+std::string make_resolution_cache_key(uint8_t flags, std::string_view base,
+                                      std::string_view path) {
+    std::string key;
+    key.reserve(base.size() + path.size() + 3);
+    key.push_back(static_cast<char>(flags));
+    if (base.empty()) {
+        key.push_back('A');
+    } else {
+        key.push_back('R');
+        key.append(base.data(), base.size());
+    }
+    key.push_back('\0');
+    key.append(path.data(), path.size());
+    return key;
+}
+
+std::string join_virtual_parts(const std::vector<std::string>& parts) {
+    if (parts.empty()) return "/";
+    std::string result;
+    for (const std::string& part : parts) {
+        result.push_back('/');
+        result.append(part);
+    }
+    return result;
+}
 
 }  // namespace
 
@@ -605,8 +637,41 @@ ResolvedPath PathResolver::resolve_at(pid_t tid, int dirfd, std::string_view pat
             ResolvedPath procfs;
             if (try_resolve_procfs(tid, path, &procfs)) return procfs;
         }
+
+        bool cacheable = !options.no_symlinks && !options.beneath && !options.in_root;
+        std::string cache_key;
+        if (cacheable) {
+            // Do not cache paths under a bind mount (e.g. /proc, /sys, /dev):
+            // their contents can change without a guest filesystem mutation.
+            std::string_view path_view(path);
+            size_t start = 1;
+            while (start < path_view.size() && path_view[start] == '/') ++start;
+            size_t slash = path_view.find('/', start);
+            std::string first(path_view.substr(
+                start, slash == std::string_view::npos ? std::string_view::npos : slash - start));
+            if (!first.empty() &&
+                bind_by_guest_first_.find(first) == bind_by_guest_first_.end()) {
+                cache_key = make_resolution_cache_key(resolution_cache_flags(options), {}, path);
+                auto cached = resolution_cache_.find(cache_key);
+                if (cached != resolution_cache_.end()) {
+                    return make_success(cached->second);
+                }
+            } else if (first.empty() && path == "/") {
+                cache_key = make_resolution_cache_key(resolution_cache_flags(options), {}, path);
+                auto cached = resolution_cache_.find(cache_key);
+                if (cached != resolution_cache_.end()) {
+                    return make_success(cached->second);
+                }
+            }
+        }
+
         std::vector<std::string> queue = split_components(path);
-        return resolve_from(true, {}, {}, std::move(queue), require_dir, options);
+        ResolvedPath resolved = resolve_from(true, {}, {}, std::move(queue), require_dir, options);
+        if (!cache_key.empty() && resolved.error == 0) {
+            if (resolution_cache_.size() >= 8192) resolution_cache_.clear();
+            resolution_cache_.emplace(std::move(cache_key), resolved.host_path);
+        }
+        return resolved;
     }
 
     if (absolute && options.beneath) {
@@ -628,11 +693,34 @@ ResolvedPath PathResolver::resolve_at(pid_t tid, int dirfd, std::string_view pat
                             options);
     }
 
+    bool cacheable = base_virtual && !options.no_symlinks && !options.beneath &&
+                     !options.in_root;
+    std::string cache_key;
+    if (cacheable) {
+        bool under_bind = false;
+        if (!base_parts.empty()) {
+            under_bind = bind_by_guest_first_.find(base_parts[0]) != bind_by_guest_first_.end();
+        }
+        if (!under_bind) {
+            std::string base = join_virtual_parts(base_parts);
+            cache_key = make_resolution_cache_key(resolution_cache_flags(options), base, path);
+            auto cached = resolution_cache_.find(cache_key);
+            if (cached != resolution_cache_.end()) {
+                return make_success(cached->second);
+            }
+        }
+    }
+
     std::vector<std::string> queue = split_components(path);
     std::vector<std::string> scope;
     if (scoped) scope = base_parts;
-    return resolve_from(base_virtual, base_parts, std::move(scope), std::move(queue), require_dir,
-                        options);
+    ResolvedPath resolved = resolve_from(base_virtual, base_parts, std::move(scope),
+                                         std::move(queue), require_dir, options);
+    if (!cache_key.empty() && resolved.error == 0) {
+        if (resolution_cache_.size() >= 8192) resolution_cache_.clear();
+        resolution_cache_.emplace(std::move(cache_key), resolved.host_path);
+    }
+    return resolved;
 }
 
 ResolvedPath PathResolver::resolve_virtual(std::string_view cwd_virtual, std::string_view path,
@@ -722,6 +810,7 @@ void PathResolver::set_loader_override(const std::string& original_host,
                                        const std::string& patched_host) {
     loader_original_host_ = original_host;
     loader_patched_host_ = patched_host;
+    resolution_cache_.clear();
 }
 
 }  // namespace sroot

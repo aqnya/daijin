@@ -207,8 +207,15 @@ bool valid_elf_header(const std::vector<uint8_t> &data, Elf64_Ehdr *ehdr) {
 }  // namespace
 
 bool host_traps_syscall(int syscall_nr) {
+    static int cached_nrs[8] = {};
+    static bool cached_results[8] = {};
+    static int cached_count = 0;
+    for (int i = 0; i < cached_count; ++i) {
+        if (cached_nrs[i] == syscall_nr) return cached_results[i];
+    }
+
+    bool trapped = false;
     pid_t child = ::fork();
-    if (child < 0) return false;
     if (child == 0) {
         sigset_t set;
         sigemptyset(&set);
@@ -218,10 +225,18 @@ bool host_traps_syscall(int syscall_nr) {
         (void)::syscall(syscall_nr, nullptr, 0, 0, 0);
         _exit(0);
     }
-    int status = 0;
-    while (::waitpid(child, &status, 0) < 0 && errno == EINTR) {
+    if (child > 0) {
+        int status = 0;
+        while (::waitpid(child, &status, 0) < 0 && errno == EINTR) {
+        }
+        trapped = WIFSIGNALED(status) && WTERMSIG(status) == SIGSYS;
     }
-    return WIFSIGNALED(status) && WTERMSIG(status) == SIGSYS;
+    if (cached_count < 8) {
+        cached_nrs[cached_count] = syscall_nr;
+        cached_results[cached_count] = trapped;
+        ++cached_count;
+    }
+    return trapped;
 }
 
 bool create_patched_loader(const std::string &loader_path,

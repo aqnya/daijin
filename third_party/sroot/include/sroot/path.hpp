@@ -88,6 +88,8 @@ public:
         cwd_cache_tid_ = -1;
         cwd_cache_host_.clear();
     }
+    // Drop cached guest-to-host path resolutions after filesystem mutations.
+    void clear_path_cache() const { resolution_cache_.clear(); }
 
 private:
     bool host_for_parts(bool virtual_ns, const std::vector<std::string>& parts,
@@ -120,6 +122,9 @@ private:
     bool dev_special_ = false;
     std::vector<std::string> dev_dir_entries_;
     std::map<std::string, std::string> dev_aliases_;
+    // Guest virtual path (+ options/base) -> resolved host path. Only paths
+    // under the private rootfs are cached; dynamic bind mounts are excluded.
+    mutable std::unordered_map<std::string, std::string> resolution_cache_;
     std::string root_;
     std::string shim_host_;
     std::string loader_original_host_;

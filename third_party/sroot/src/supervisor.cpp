@@ -14,7 +14,9 @@ Supervisor::Supervisor(const Config& config, const PathResolver& paths, int list
       verbose_(config.verbose),
       fake_id_(config.fake_id),
       fake_uid_(config.fake_uid),
-      fake_gid_(config.fake_gid) {
+      fake_gid_(config.fake_gid),
+      real_uid_(::getuid()),
+      real_gid_(::getgid()) {
 #ifdef SYS_set_robust_list
     if (host_traps_syscall(SYS_set_robust_list)) {
         trapped_syscalls_.push_back(SYS_set_robust_list);
@@ -28,11 +30,7 @@ Supervisor::Supervisor(const Config& config, const PathResolver& paths, int list
 }
 
 Supervisor::~Supervisor() {
-    for (const auto& entry : static_patch_cache_) {
-        if (!entry.second.patched_path.empty()) {
-            ::unlink(entry.second.patched_path.c_str());
-        }
-    }
+    clear_static_patch_cache();
 }
 
 bool Supervisor::id_valid(uint64_t id) const {
@@ -452,12 +450,15 @@ int Supervisor::run() {
     UniqueFd listener(listener_fd_);
     ::signal(SIGPIPE, SIG_IGN);
 
-    for (;;) {
+    bool have_children = true;
+    bool need_reap = true;
+    unsigned requests_since_reap = 0;
+
+    auto reap_children = [&]() {
         // Reap every exited direct child.  As a subreaper, orphaned
         // descendants are reparented here while the initial process is still
         // running; waiting only for the initial PID would let those zombies
         // accumulate.
-        bool have_children = true;
         for (;;) {
             int status = 0;
             pid_t reaped = ::waitpid(-1, &status, WNOHANG);
@@ -479,11 +480,16 @@ int Supervisor::run() {
                     initial_done_ = true;
                     initial_status_ = 0;
                 }
-            } else if (errno != ECHILD) {
+            } else {
                 std::fprintf(stderr, "sroot: waitpid: %s\n", errno_message(errno).c_str());
             }
             break;
         }
+        need_reap = false;
+    };
+
+    for (;;) {
+        if (need_reap) reap_children();
         if (initial_done_ && !have_children) break;
 
         struct pollfd poller {};
@@ -491,11 +497,17 @@ int Supervisor::run() {
         poller.events = POLLIN;
         int ready = ::poll(&poller, 1, 50);
         if (ready < 0) {
-            if (errno == EINTR) continue;
+            if (errno == EINTR) {
+                need_reap = true;
+                continue;
+            }
             std::fprintf(stderr, "sroot: poll listener: %s\n", errno_message(errno).c_str());
             break;
         }
-        if (ready == 0) continue;
+        if (ready == 0) {
+            need_reap = true;
+            continue;
+        }
         if ((poller.revents & (POLLERR | POLLNVAL)) != 0) {
             std::fprintf(stderr, "sroot: listener error (revents=%#x)\n", poller.revents);
             break;
@@ -504,7 +516,11 @@ int Supervisor::run() {
 
         struct seccomp_notif notification {};
         if (::ioctl(listener.get(), SECCOMP_IOCTL_NOTIF_RECV, &notification) != 0) {
-            if (errno == EINTR || errno == ENOENT) continue;
+            if (errno == EINTR) {
+                need_reap = true;
+                continue;
+            }
+            if (errno == ENOENT) continue;
             std::fprintf(stderr, "sroot: receive notification: %s\n",
                          errno_message(errno).c_str());
             break;
@@ -516,8 +532,11 @@ int Supervisor::run() {
         request.nr = notification.data.nr;
         for (int i = 0; i < 6; ++i) request.args[i] = notification.data.args[i];
 
-        if (!id_valid(request.id)) continue;
         handle_request(request);
+        if (++requests_since_reap >= 256) {
+            requests_since_reap = 0;
+            need_reap = true;
+        }
     }
 
     if (initial_done_) {

@@ -216,38 +216,48 @@ void Supervisor::open_and_inject(const Request& request, const std::string& host
     reply_error(request, inject_error);
 }
 
+void Supervisor::invalidate_static_patch(const std::string& host_path) {
+    auto cached = static_patch_cache_.find(host_path);
+    if (cached == static_patch_cache_.end()) return;
+    if (!cached->second.empty()) ::unlink(cached->second.c_str());
+    static_patch_cache_.erase(cached);
+}
+
+void Supervisor::clear_static_patch_cache() {
+    for (const auto& entry : static_patch_cache_) {
+        if (!entry.second.empty()) ::unlink(entry.second.c_str());
+    }
+    static_patch_cache_.clear();
+}
+
+void Supervisor::invalidate_filesystem_caches() {
+    paths_.clear_path_cache();
+    clear_static_patch_cache();
+}
+
 std::string Supervisor::patched_static_executable(const std::string& host_path) {
     if (trapped_syscalls_.empty()) return {};
-    struct stat st {};
-    if (::stat(host_path.c_str(), &st) != 0) return {};
-    if (!S_ISREG(st.st_mode) || (st.st_mode & 0111) == 0) return {};
 
     auto cached = static_patch_cache_.find(host_path);
     if (cached != static_patch_cache_.end()) {
-        const struct stat& old = cached->second.st;
-        if (old.st_dev == st.st_dev && old.st_ino == st.st_ino &&
-            old.st_size == st.st_size && old.st_mtim.tv_sec == st.st_mtim.tv_sec &&
-            old.st_mtim.tv_nsec == st.st_mtim.tv_nsec) {
-            return cached->second.patched_path;
-        }
-        if (!cached->second.patched_path.empty()) {
-            ::unlink(cached->second.patched_path.c_str());
-        }
-        static_patch_cache_.erase(cached);
+        return cached->second;
+    }
+
+    struct stat st {};
+    if (::stat(host_path.c_str(), &st) != 0) return {};
+    if (!S_ISREG(st.st_mode) || (st.st_mode & 0111) == 0) {
+        if (static_patch_cache_.size() >= 1024) clear_static_patch_cache();
+        static_patch_cache_.emplace(host_path, std::string());
+        return {};
     }
 
     std::string patched;
     std::string error;
     if (!create_patched_static_executable(host_path, trapped_syscalls_, &patched, &error)) {
-        StaticPatchCacheEntry entry;
-        entry.st = st;
-        static_patch_cache_[host_path] = entry;
-        return {};
+        patched.clear();
     }
-    StaticPatchCacheEntry entry;
-    entry.st = st;
-    entry.patched_path = patched;
-    static_patch_cache_[host_path] = entry;
+    if (static_patch_cache_.size() >= 1024) clear_static_patch_cache();
+    static_patch_cache_[host_path] = patched;
     return patched;
 }
 
@@ -329,10 +339,14 @@ void Supervisor::handle_openat(const Request& request, bool openat2) {
     }
 
     std::string open_host_path = resolved.host_path;
-    if ((flags & O_ACCMODE) == O_RDONLY &&
-        (flags & (O_DIRECTORY | O_PATH | O_CREAT | O_TRUNC | O_APPEND)) == 0) {
+    bool mutating_open = (flags & O_ACCMODE) != O_RDONLY ||
+                         (flags & (O_CREAT | O_TRUNC | O_APPEND)) != 0;
+    if (!mutating_open &&
+        (flags & (O_DIRECTORY | O_PATH)) == 0) {
         std::string patched = patched_static_executable(open_host_path);
         if (!patched.empty()) open_host_path = patched;
+    } else if (mutating_open) {
+        invalidate_static_patch(open_host_path);
     }
     open_and_inject(request, open_host_path, flags, mode, is_create_flags(flags), openat2);
 }
@@ -695,6 +709,7 @@ void Supervisor::handle_unlinkat(const Request& request) {
         reply_error(request, errno);
         return;
     }
+    invalidate_filesystem_caches();
     reply_value(request, 0);
 }
 
@@ -724,6 +739,7 @@ void Supervisor::handle_mkdirat(const Request& request) {
         reply_error(request, errno);
         return;
     }
+    invalidate_filesystem_caches();
     reply_value(request, 0);
 }
 
@@ -753,6 +769,7 @@ void Supervisor::handle_mknodat(const Request& request) {
         reply_error(request, errno);
         return;
     }
+    invalidate_filesystem_caches();
     reply_value(request, 0);
 }
 
@@ -796,6 +813,7 @@ void Supervisor::handle_renameat(const Request& request, bool with_flags) {
         reply_error(request, errno);
         return;
     }
+    invalidate_filesystem_caches();
     reply_value(request, 0);
 }
 
@@ -925,6 +943,7 @@ void Supervisor::handle_linkat(const Request& request) {
         reply_error(request, link_error != 0 ? link_error : EIO);
         return;
     }
+    invalidate_filesystem_caches();
     reply_value(request, 0);
 }
 
@@ -953,6 +972,7 @@ void Supervisor::handle_symlinkat(const Request& request) {
         reply_error(request, errno);
         return;
     }
+    invalidate_filesystem_caches();
     reply_value(request, 0);
 }
 
@@ -992,6 +1012,7 @@ void Supervisor::handle_fchmodat(const Request& request, bool with_flags) {
         reply_error(request, errno);
         return;
     }
+    invalidate_static_patch(resolved.host_path);
     reply_value(request, 0);
 }
 
@@ -1175,6 +1196,7 @@ void Supervisor::handle_truncate(const Request& request) {
         reply_error(request, errno);
         return;
     }
+    invalidate_static_patch(resolved.host_path);
     reply_value(request, 0);
 }
 

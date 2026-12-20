@@ -90,13 +90,12 @@ private:
     // Returns a host path to a patched copy of a static ELF executable if the
     // host traps its startup syscalls, or an empty string otherwise.
     std::string patched_static_executable(const std::string& host_path);
+    void invalidate_static_patch(const std::string& host_path);
+    void clear_static_patch_cache();
+    void invalidate_filesystem_caches();
 
-    struct StaticPatchCacheEntry {
-        struct stat st {};
-        std::string patched_path;
-    };
     std::vector<int> trapped_syscalls_;
-    std::map<std::string, StaticPatchCacheEntry> static_patch_cache_;
+    std::map<std::string, std::string> static_patch_cache_;
 
     const PathResolver& paths_;
     int listener_fd_;
@@ -107,7 +106,10 @@ private:
     bool fake_id_ = false;
     uint32_t fake_uid_ = 0;
     uint32_t fake_gid_ = 0;
+    uid_t real_uid_ = 0;
+    gid_t real_gid_ = 0;
     std::map<pid_t, FakeCred> fake_creds_;
+    std::map<pid_t, pid_t> tid_to_tgid_;
 };
 
 }  // namespace sroot
