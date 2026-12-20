@@ -34,7 +34,7 @@ inline const std::string home = DAIJIN_HOME;
 inline const std::string share = prefix + "/share/daijin";
 inline const std::string var = prefix + "/var/daijin";
 inline const std::string containers = var + "/containers";
-inline const std::string rootfs = var + "/rootfs";
+inline const std::string rootfs = home + "/.local/share/daijin";
 inline const std::string tmp = prefix + "/tmp";
 inline const std::string etc = prefix + "/etc/daijin";
 
