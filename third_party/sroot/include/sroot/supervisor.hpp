@@ -26,6 +26,7 @@ class Supervisor {
 public:
     Supervisor(const Config& config, const PathResolver& paths, int listener_fd,
                pid_t initial_child);
+    ~Supervisor();
 
     // Runs until the initial process and all of its reparented descendants
     // have exited. Returns the exit status the launcher should exit with.
@@ -85,6 +86,17 @@ private:
                          uint64_t mode, bool is_creation, bool use_openat2);
 
     bool can_continue_host_path(const Request& request, const std::string& host_path) const;
+
+    // Returns a host path to a patched copy of a static ELF executable if the
+    // host traps its startup syscalls, or an empty string otherwise.
+    std::string patched_static_executable(const std::string& host_path);
+
+    struct StaticPatchCacheEntry {
+        struct stat st {};
+        std::string patched_path;
+    };
+    std::vector<int> trapped_syscalls_;
+    std::map<std::string, StaticPatchCacheEntry> static_patch_cache_;
 
     const PathResolver& paths_;
     int listener_fd_;

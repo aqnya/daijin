@@ -25,6 +25,9 @@ struct ExecPlan {
     std::string host_executable;
     std::vector<std::string> argv;
     std::vector<int> inherited_fds;
+    // True when the program that will actually run is a static ELF executable
+    // (no PT_INTERP), including static-PIE binaries.
+    bool static_elf = false;
     // Best-effort ABI of the guest program that will actually run. Unknown for
     // static executables. Used only to decide whether the host-built shim can
     // plausibly be preloaded into the guest.

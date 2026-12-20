@@ -2,6 +2,139 @@
 // Supervisor filesystem path syscall handlers
 #include "supervisor_internal.hpp"
 
+#include "sroot/loader.hpp"
+
+namespace {
+
+bool link_error_allows_copy_fallback(int error) {
+    return error == EACCES || error == EPERM || error == EOPNOTSUPP || error == EXDEV;
+}
+
+// Android SELinux policies deny hard links in app-private storage with EACCES.
+// Emulate the link by copying the source contents when the host refuses to
+// create a second directory entry. This is enough for callers such as dpkg
+// that use link() to snapshot a file before atomically replacing it.
+bool copy_fd_to_path(int source_fd, const std::string& destination, int* out_error) {
+    int in_fd = source_fd;
+    sroot::UniqueFd reopened;
+    int fl = ::fcntl(source_fd, F_GETFL);
+    if (fl < 0 || (fl & O_PATH) || (fl & O_ACCMODE) == O_WRONLY) {
+        std::string proc_fd_path = "/proc/self/fd/" + std::to_string(source_fd);
+        reopened.reset(::open(proc_fd_path.c_str(), O_RDONLY | O_CLOEXEC));
+        if (!reopened.valid()) {
+            *out_error = errno;
+            return false;
+        }
+        in_fd = reopened.get();
+    }
+
+    struct stat st {};
+    if (::fstat(in_fd, &st) != 0) {
+        *out_error = errno;
+        return false;
+    }
+    if (!S_ISREG(st.st_mode)) {
+        *out_error = EOPNOTSUPP;
+        return false;
+    }
+
+    int out = ::open(destination.c_str(), O_WRONLY | O_CREAT | O_EXCL | O_CLOEXEC,
+                     st.st_mode & 07777);
+    if (out < 0) {
+        *out_error = errno;
+        return false;
+    }
+
+    bool ok = true;
+    int saved_error = 0;
+    char buffer[65536];
+    off_t offset = 0;
+    for (;;) {
+        ssize_t rd = ::pread(in_fd, buffer, sizeof buffer, offset);
+        if (rd < 0) {
+            if (errno == EINTR) continue;
+            ok = false;
+            saved_error = errno;
+            break;
+        }
+        if (rd == 0) break;
+        ssize_t written = 0;
+        while (written < rd) {
+            ssize_t wr = ::write(out, buffer + written, static_cast<size_t>(rd - written));
+            if (wr < 0) {
+                if (errno == EINTR) continue;
+                ok = false;
+                saved_error = errno;
+                break;
+            }
+            if (wr == 0) {
+                ok = false;
+                saved_error = EIO;
+                break;
+            }
+            written += wr;
+        }
+        if (!ok) break;
+        offset += rd;
+    }
+
+    if (ok) {
+        (void)::fchmod(out, st.st_mode & 07777);
+        struct timespec times[2] = {st.st_atim, st.st_mtim};
+        (void)::futimens(out, times);
+    }
+    if (::close(out) != 0 && ok) {
+        ok = false;
+        saved_error = errno;
+    }
+    if (!ok) {
+        ::unlink(destination.c_str());
+        *out_error = saved_error ? saved_error : EIO;
+        return false;
+    }
+    return true;
+}
+
+bool copy_path_to_path(const std::string& source, const std::string& destination,
+                       bool follow_symlink, int* out_error) {
+    struct stat st {};
+    if ((follow_symlink ? ::stat : ::lstat)(source.c_str(), &st) != 0) {
+        *out_error = errno;
+        return false;
+    }
+    if (S_ISLNK(st.st_mode)) {
+        char target[sroot::kPathMax];
+        ssize_t length = ::readlink(source.c_str(), target, sizeof target);
+        if (length < 0) {
+            *out_error = errno;
+            return false;
+        }
+        if (static_cast<size_t>(length) >= sizeof target) {
+            *out_error = ENAMETOOLONG;
+            return false;
+        }
+        std::string target_path(target, static_cast<size_t>(length));
+        if (::symlink(target_path.c_str(), destination.c_str()) != 0) {
+            *out_error = errno;
+            return false;
+        }
+        return true;
+    }
+    if (!S_ISREG(st.st_mode)) {
+        *out_error = EOPNOTSUPP;
+        return false;
+    }
+    int in_fd = ::open(source.c_str(), O_RDONLY | O_CLOEXEC | (follow_symlink ? 0 : O_NOFOLLOW));
+    if (in_fd < 0) {
+        *out_error = errno;
+        return false;
+    }
+    sroot::UniqueFd guard(in_fd);
+    return copy_fd_to_path(in_fd, destination, out_error);
+}
+
+}  // namespace
+
 namespace sroot {
 
 void Supervisor::open_and_inject(const Request& request, const std::string& host_path,
@@ -83,6 +216,41 @@ void Supervisor::open_and_inject(const Request& request, const std::string& host
     reply_error(request, inject_error);
 }
 
+std::string Supervisor::patched_static_executable(const std::string& host_path) {
+    if (trapped_syscalls_.empty()) return {};
+    struct stat st {};
+    if (::stat(host_path.c_str(), &st) != 0) return {};
+    if (!S_ISREG(st.st_mode) || (st.st_mode & 0111) == 0) return {};
+
+    auto cached = static_patch_cache_.find(host_path);
+    if (cached != static_patch_cache_.end()) {
+        const struct stat& old = cached->second.st;
+        if (old.st_dev == st.st_dev && old.st_ino == st.st_ino &&
+            old.st_size == st.st_size && old.st_mtim.tv_sec == st.st_mtim.tv_sec &&
+            old.st_mtim.tv_nsec == st.st_mtim.tv_nsec) {
+            return cached->second.patched_path;
+        }
+        if (!cached->second.patched_path.empty()) {
+            ::unlink(cached->second.patched_path.c_str());
+        }
+        static_patch_cache_.erase(cached);
+    }
+
+    std::string patched;
+    std::string error;
+    if (!create_patched_static_executable(host_path, trapped_syscalls_, &patched, &error)) {
+        StaticPatchCacheEntry entry;
+        entry.st = st;
+        static_patch_cache_[host_path] = entry;
+        return {};
+    }
+    StaticPatchCacheEntry entry;
+    entry.st = st;
+    entry.patched_path = patched;
+    static_patch_cache_[host_path] = entry;
+    return patched;
+}
+
 void Supervisor::handle_openat(const Request& request, bool openat2) {
     int dirfd = static_cast<int>(request.args[0]);
     uint64_t path_pointer = request.args[1];
@@ -160,7 +328,13 @@ void Supervisor::handle_openat(const Request& request, bool openat2) {
         return;
     }
 
-    open_and_inject(request, resolved.host_path, flags, mode, is_create_flags(flags), openat2);
+    std::string open_host_path = resolved.host_path;
+    if ((flags & O_ACCMODE) == O_RDONLY &&
+        (flags & (O_DIRECTORY | O_PATH | O_CREAT | O_TRUNC | O_APPEND)) == 0) {
+        std::string patched = patched_static_executable(open_host_path);
+        if (!patched.empty()) open_host_path = patched;
+    }
+    open_and_inject(request, open_host_path, flags, mode, is_create_flags(flags), openat2);
 }
 
 void Supervisor::handle_newfstatat(const Request& request) {
@@ -708,56 +882,47 @@ void Supervisor::handle_linkat(const Request& request) {
     if (old_empty) host_flags |= AT_EMPTY_PATH;
     if (!old_empty && (flags & AT_SYMLINK_FOLLOW)) host_flags |= AT_SYMLINK_FOLLOW;
     int result;
+    int link_error = 0;
     if (old_empty) {
         result = static_cast<int>(::syscall(SYS_linkat, old_duplicate.get(), "", AT_FDCWD,
                                              new_resolved.host_path.c_str(), host_flags));
+        if (result != 0) link_error = errno;
     } else {
         result = static_cast<int>(::syscall(SYS_linkat, AT_FDCWD, old_host.c_str(), AT_FDCWD,
                                              new_resolved.host_path.c_str(), host_flags));
+        if (result != 0) link_error = errno;
         if (result != 0 && proc_fd_dup >= 0 &&
-            (errno == EACCES || errno == EPERM || errno == EXDEV)) {
+            (link_error == EACCES || link_error == EPERM || link_error == EXDEV)) {
             // Android denies following this procfs magic link; use the fd itself
             // with the O_TMPFILE linking form (AT_EMPTY_PATH).
             result = static_cast<int>(::syscall(SYS_linkat, proc_fd_dup, "", AT_FDCWD,
                                                  new_resolved.host_path.c_str(), AT_EMPTY_PATH));
-            if (result != 0) {
-                // Android can refuse both forms for an O_TMPFILE inode.  Fall
-                // back to copying the content to the destination name (the
-                // caller cannot tell the difference in the usual "name my
-                // temp file" pattern).
-                struct stat st {};
-                if (::fstat(proc_fd_dup, &st) == 0) {
-                    int out = ::open(new_resolved.host_path.c_str(),
-                                     O_WRONLY | O_CREAT | O_EXCL | O_CLOEXEC,
-                                     st.st_mode & 07777);
-                    if (out >= 0) {
-                        bool ok = true;
-                        char buf[65536];
-                        off_t off = 0;
-                        for (;;) {
-                            ssize_t rd = ::pread(proc_fd_dup, buf, sizeof buf, off);
-                            if (rd < 0) { ok = false; break; }
-                            if (rd == 0) break;
-                            ssize_t wr = 0;
-                            while (wr < rd) {
-                                ssize_t n = ::write(out, buf + wr, static_cast<size_t>(rd - wr));
-                                if (n <= 0) { ok = false; break; }
-                                wr += n;
-                            }
-                            if (!ok) break;
-                            off += rd;
-                        }
-                        ::close(out);
-                        if (ok) result = 0;
-                        else { ::unlink(new_resolved.host_path.c_str()); errno = EIO; }
-                    }
-                }
-            }
+            if (result != 0) link_error = errno;
+        }
+    }
+    if (result != 0 && link_error_allows_copy_fallback(link_error)) {
+        // Android can refuse hard links entirely (EACCES) or refuse to link an
+        // O_TMPFILE inode. Fall back to copying the source contents so callers
+        // such as dpkg can still create their backup files.
+        int copy_error = 0;
+        bool copied = false;
+        if (proc_fd_dup >= 0) {
+            copied = copy_fd_to_path(proc_fd_dup, new_resolved.host_path, &copy_error);
+        } else if (old_empty) {
+            copied = copy_fd_to_path(old_duplicate.get(), new_resolved.host_path, &copy_error);
+        } else {
+            copied = copy_path_to_path(old_host, new_resolved.host_path,
+                                       (flags & AT_SYMLINK_FOLLOW) != 0, &copy_error);
+        }
+        if (copied) {
+            result = 0;
+        } else if (copy_error != 0 && copy_error != EOPNOTSUPP) {
+            link_error = copy_error;
         }
     }
     if (proc_fd_dup >= 0) ::close(proc_fd_dup);
     if (result != 0) {
-        reply_error(request, errno);
+        reply_error(request, link_error != 0 ? link_error : EIO);
         return;
     }
     reply_value(request, 0);

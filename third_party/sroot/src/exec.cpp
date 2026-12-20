@@ -345,6 +345,7 @@ bool ExecPlanner::plan_exec(const std::string& virtual_path,
         out->host_executable = host;
         out->argv = argv;
         out->inherited_fds = inherited;
+        out->static_elf = true;
         out->libc = LibcKind::Unknown;
         return true;
     }

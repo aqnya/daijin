@@ -2,6 +2,8 @@
 // Supervisor core: lifecycle, reply helpers, dispatcher, run loop
 #include "supervisor_internal.hpp"
 
+#include "sroot/loader.hpp"
+
 namespace sroot {
 
 Supervisor::Supervisor(const Config& config, const PathResolver& paths, int listener_fd,
@@ -12,7 +14,26 @@ Supervisor::Supervisor(const Config& config, const PathResolver& paths, int list
       verbose_(config.verbose),
       fake_id_(config.fake_id),
       fake_uid_(config.fake_uid),
-      fake_gid_(config.fake_gid) {}
+      fake_gid_(config.fake_gid) {
+#ifdef SYS_set_robust_list
+    if (host_traps_syscall(SYS_set_robust_list)) {
+        trapped_syscalls_.push_back(SYS_set_robust_list);
+    }
+#endif
+#ifdef SYS_rseq
+    if (host_traps_syscall(SYS_rseq)) {
+        trapped_syscalls_.push_back(SYS_rseq);
+    }
+#endif
+}
+
+Supervisor::~Supervisor() {
+    for (const auto& entry : static_patch_cache_) {
+        if (!entry.second.patched_path.empty()) {
+            ::unlink(entry.second.patched_path.c_str());
+        }
+    }
+}
 
 bool Supervisor::id_valid(uint64_t id) const {
     uint64_t value = id;

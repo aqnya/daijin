@@ -459,6 +459,18 @@ ResolvedPath PathResolver::resolve_from(bool virtual_ns, std::vector<std::string
             }
             if (target.empty()) return make_error(ENOENT);
 
+            // proot --link2symlink stores absolute symlinks pointing at the
+            // host path of a file inside the rootfs. Map those targets back to
+            // guest-absolute paths so rootfs trees extracted that way work
+            // under sroot too.
+            if (target[0] == '/' && !root_.empty() && root_ != "/" &&
+                target.size() >= root_.size() &&
+                target.compare(0, root_.size(), root_) == 0 &&
+                (target.size() == root_.size() || target[root_.size()] == '/')) {
+                target = target.substr(root_.size());
+                if (target.empty()) target = "/";
+            }
+
             bool target_abs = target[0] == '/';
             bool target_dir = target.back() == '/';
             std::vector<std::string> target_parts = split_components(target);

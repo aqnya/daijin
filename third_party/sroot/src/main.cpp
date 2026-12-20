@@ -361,7 +361,9 @@ int main(int argc, char** argv) {
         }
     }
 
-    if (plan.libc == sroot::LibcKind::Glibc) {
+    bool patch_glibc_loader = plan.libc == sroot::LibcKind::Glibc;
+    bool patch_static_elf = plan.libc == sroot::LibcKind::Unknown && plan.static_elf;
+    if (patch_glibc_loader || patch_static_elf) {
         std::vector<int> trapped;
 #ifdef SYS_set_robust_list
         if (sroot::host_traps_syscall(SYS_set_robust_list)) {
@@ -387,13 +389,13 @@ int main(int argc, char** argv) {
                     plan.host_executable = canonical_patched;
                     patched_loader_cleanup.path = patched;
                     if (config.verbose) {
-                        std::fprintf(stderr,
-                                     "sroot: patched glibc loader for early trapped syscalls\n");
+                        std::fprintf(stderr, "sroot: patched %s for early trapped syscalls\n",
+                                     patch_glibc_loader ? "glibc loader" : "static executable");
                     }
                 } else {
                     ::unlink(patched.c_str());
                 }
-            } else {
+            } else if (patch_glibc_loader) {
                 std::fprintf(stderr, "sroot: warning: %s\n", error.c_str());
             }
         }

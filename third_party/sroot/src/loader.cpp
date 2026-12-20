@@ -144,6 +144,66 @@ bool patch_elf_loader(std::vector<uint8_t> &data,
     return true;
 }
 
+bool write_patched_file(const std::vector<uint8_t> &data,
+                        const std::string &original_path,
+                        std::string *patched_path, std::string *error) {
+    std::vector<std::string> candidate_dirs;
+    const char *tmpdir = std::getenv("TMPDIR");
+    if (tmpdir != nullptr && *tmpdir != '\0') candidate_dirs.emplace_back(tmpdir);
+    candidate_dirs.emplace_back("/tmp");
+    size_t slash = original_path.find_last_of('/');
+    if (slash != std::string::npos) {
+        candidate_dirs.push_back(slash == 0 ? "/" : original_path.substr(0, slash));
+    }
+    std::vector<char> path;
+    int fd = -1;
+    for (const std::string &dir : candidate_dirs) {
+        std::string pattern = (dir == "/" ? "/" : dir + "/") + ".sroot-ld-XXXXXX";
+        path.assign(pattern.begin(), pattern.end());
+        path.push_back('\0');
+        fd = ::mkstemp(path.data());
+        if (fd >= 0) break;
+    }
+    if (fd < 0) {
+        if (error) *error = "mkstemp failed";
+        return false;
+    }
+    size_t done = 0;
+    while (done < data.size()) {
+        ssize_t n = ::write(fd, data.data() + done, data.size() - done);
+        if (n < 0) {
+            if (errno == EINTR) continue;
+            ::close(fd);
+            ::unlink(path.data());
+            if (error) *error = "failed to write patched loader";
+            return false;
+        }
+        done += static_cast<size_t>(n);
+    }
+    ::fchmod(fd, 0755);
+    ::close(fd);
+    if (patched_path) *patched_path = path.data();
+    return true;
+}
+
+bool valid_elf_header(const std::vector<uint8_t> &data, Elf64_Ehdr *ehdr) {
+    if (data.size() < sizeof(Elf64_Ehdr)) return false;
+    std::memcpy(ehdr, data.data(), sizeof(*ehdr));
+    if (std::memcmp(ehdr->e_ident, ELFMAG, SELFMAG) != 0 ||
+        ehdr->e_ident[EI_CLASS] != ELFCLASS64 ||
+        ehdr->e_ident[EI_DATA] != ELFDATA2LSB) {
+        return false;
+    }
+#if defined(__aarch64__)
+    if (ehdr->e_machine != EM_AARCH64) return false;
+#elif defined(__x86_64__)
+    if (ehdr->e_machine != EM_X86_64) return false;
+#else
+    return false;
+#endif
+    return ehdr->e_phentsize >= sizeof(Elf64_Phdr) && ehdr->e_phnum <= 1024;
+}
+
 }  // namespace
 
 bool host_traps_syscall(int syscall_nr) {
@@ -191,45 +251,60 @@ bool create_patched_loader(const std::string &loader_path,
         if (error) *error = "no early glibc syscall site found";
         return false;
     }
-
-    std::vector<std::string> candidate_dirs;
-    const char *tmpdir = std::getenv("TMPDIR");
-    if (tmpdir != nullptr && *tmpdir != '\0') candidate_dirs.emplace_back(tmpdir);
-    candidate_dirs.emplace_back("/tmp");
-    size_t slash = loader_path.find_last_of('/');
-    if (slash != std::string::npos) {
-        candidate_dirs.push_back(slash == 0 ? "/" : loader_path.substr(0, slash));
-    }
-    std::vector<char> path;
-    int fd = -1;
-    for (const std::string &dir : candidate_dirs) {
-        std::string pattern = (dir == "/" ? "/" : dir + "/") + ".sroot-ld-XXXXXX";
-        path.assign(pattern.begin(), pattern.end());
-        path.push_back('\0');
-        fd = ::mkstemp(path.data());
-        if (fd >= 0) break;
-    }
-    if (fd < 0) {
-        if (error) *error = "mkstemp failed";
-        return false;
-    }
-    size_t done = 0;
-    while (done < data.size()) {
-        ssize_t n = ::write(fd, data.data() + done, data.size() - done);
-        if (n < 0) {
-            if (errno == EINTR) continue;
-            ::close(fd);
-            ::unlink(path.data());
-            if (error) *error = "failed to write patched loader";
-            return false;
-        }
-        done += static_cast<size_t>(n);
-    }
-    ::fchmod(fd, 0755);
-    ::close(fd);
-    if (patched_path) *patched_path = path.data();
+    if (!write_patched_file(data, loader_path, patched_path, error)) return false;
     if (patched_any) *patched_any = true;
     return true;
+}
+
+bool create_patched_static_executable(const std::string &executable_path,
+                                      const std::vector<int> &syscall_nrs,
+                                      std::string *patched_path,
+                                      std::string *error) {
+    if (patched_path) patched_path->clear();
+    std::ifstream input(executable_path, std::ios::binary);
+    if (!input) {
+        if (error) *error = "cannot read executable: " + executable_path;
+        return false;
+    }
+    std::vector<uint8_t> data((std::istreambuf_iterator<char>(input)),
+                              std::istreambuf_iterator<char>());
+    Elf64_Ehdr ehdr {};
+    if (!valid_elf_header(data, &ehdr)) {
+        if (error) *error = "not a supported ELF executable: " + executable_path;
+        return false;
+    }
+    if (ehdr.e_type != ET_EXEC && ehdr.e_type != ET_DYN) {
+        if (error) *error = "not an ELF executable: " + executable_path;
+        return false;
+    }
+    if (ehdr.e_entry == 0) {
+        if (error) *error = "ELF file has no entry point: " + executable_path;
+        return false;
+    }
+    for (uint16_t i = 0; i < ehdr.e_phnum; ++i) {
+        size_t ph_off = static_cast<size_t>(ehdr.e_phoff) +
+                        static_cast<size_t>(i) * ehdr.e_phentsize;
+        if (ph_off + sizeof(Elf64_Phdr) > data.size()) {
+            if (error) *error = "truncated ELF program headers: " + executable_path;
+            return false;
+        }
+        Elf64_Phdr phdr {};
+        std::memcpy(&phdr, data.data() + ph_off, sizeof(phdr));
+        if (phdr.p_type == PT_INTERP) {
+            if (error) *error = "executable is dynamically linked: " + executable_path;
+            return false;
+        }
+    }
+    bool patched = false;
+    if (!patch_elf_loader(data, syscall_nrs, &patched)) {
+        if (error) *error = "unsupported ELF executable: " + executable_path;
+        return false;
+    }
+    if (!patched) {
+        if (error) *error = "no trapped syscall site found";
+        return false;
+    }
+    return write_patched_file(data, executable_path, patched_path, error);
 }
 
 }  // namespace sroot

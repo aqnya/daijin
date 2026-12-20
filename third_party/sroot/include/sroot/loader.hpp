@@ -19,4 +19,12 @@ bool create_patched_loader(const std::string &loader_path,
                            std::string *patched_path, bool *patched_any,
                            std::string *error);
 
+// Creates a patched copy of a static ELF executable that skips the given
+// trapped startup syscalls. Returns false when the file is not a static ELF
+// executable or contains no matching syscall site.
+bool create_patched_static_executable(const std::string &executable_path,
+                                      const std::vector<int> &syscall_nrs,
+                                      std::string *patched_path,
+                                      std::string *error);
+
 } // namespace sroot
