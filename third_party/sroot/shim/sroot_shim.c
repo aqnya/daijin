@@ -78,6 +78,12 @@
 #ifndef SYS_SECCOMP
 #define SYS_SECCOMP 1 /* si_code of a seccomp-trapped SIGSYS (linux/seccomp.h) */
 #endif
+#define SROOT_CRED_RPC_MAGIC 0x53524F4352454431ULL
+static long sroot_cred_rpc(int nr, unsigned long long a0, unsigned long long a1,
+                           unsigned long long a2, unsigned long long a3) {
+    return syscall(SYS_getuid, (long)SROOT_CRED_RPC_MAGIC, (long)nr,
+                   (long)a0, (long)a1, (long)a2, (long)a3);
+}
 static void sroot_sigsys_handler(int sig, siginfo_t *si, void *ucv) {
     (void)sig;
     if (si->si_code != SYS_SECCOMP) {
@@ -92,39 +98,31 @@ static void sroot_sigsys_handler(int sig, siginfo_t *si, void *ucv) {
 
     switch (nr) {
     case SYS_setuid:
-        x[0] = (arg0 == (unsigned long long)(uid_t)getuid()) ? 0 : (unsigned long long)-EPERM;
+        x[0] = (unsigned long long)sroot_cred_rpc(nr, arg0, 0, 0, 0);
         break;
     case SYS_setgid:
-        x[0] = (arg0 == (unsigned long long)(gid_t)getgid()) ? 0 : (unsigned long long)-EPERM;
+        x[0] = (unsigned long long)sroot_cred_rpc(nr, arg0, 0, 0, 0);
         break;
-    case SYS_setresuid: {
-        const unsigned long long u = (unsigned long long)(uid_t)getuid();
-        const int same = (arg0 == ~0ULL || arg0 == u) && (arg1 == ~0ULL || arg1 == u) &&
-                         (arg2 == ~0ULL || arg2 == u);
-        x[0] = same ? 0 : (unsigned long long)-EPERM;
+    case SYS_setresuid:
+    case SYS_setresgid:
+        x[0] = (unsigned long long)sroot_cred_rpc(nr, arg0, arg1, arg2, 0);
         break;
-    }
-    case SYS_setresgid: {
-        const unsigned long long g = (unsigned long long)(gid_t)getgid();
-        const int same = (arg0 == ~0ULL || arg0 == g) && (arg1 == ~0ULL || arg1 == g) &&
-                         (arg2 == ~0ULL || arg2 == g);
-        x[0] = same ? 0 : (unsigned long long)-EPERM;
+    case SYS_setreuid:
+    case SYS_setregid:
+        x[0] = (unsigned long long)sroot_cred_rpc(nr, arg0, arg1, 0, 0);
         break;
-    }
-    case SYS_setreuid: {
-        const unsigned long long u = (unsigned long long)(uid_t)getuid();
-        const int same = (arg0 == ~0ULL || arg0 == u) && (arg1 == ~0ULL || arg1 == u);
-        x[0] = same ? 0 : (unsigned long long)-EPERM;
+#ifdef SYS_setfsuid
+    case SYS_setfsuid:
+        x[0] = (unsigned long long)sroot_cred_rpc(nr, arg0, 0, 0, 0);
         break;
-    }
-    case SYS_setregid: {
-        const unsigned long long g = (unsigned long long)(gid_t)getgid();
-        const int same = (arg0 == ~0ULL || arg0 == g) && (arg1 == ~0ULL || arg1 == g);
-        x[0] = same ? 0 : (unsigned long long)-EPERM;
+#endif
+#ifdef SYS_setfsgid
+    case SYS_setfsgid:
+        x[0] = (unsigned long long)sroot_cred_rpc(nr, arg0, 0, 0, 0);
         break;
-    }
+#endif
     case SYS_setgroups:
-        x[0] = (unsigned long long)-EPERM; /* an app cannot change its groups */
+        x[0] = (unsigned long long)sroot_cred_rpc(nr, arg0, arg1, 0, 0);
         break;
     default:
         x[0] = (unsigned long long)-ENOSYS; /* let the guest fall back */

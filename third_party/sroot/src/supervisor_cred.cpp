@@ -55,9 +55,21 @@ Supervisor::FakeCred& Supervisor::fake_cred_for(pid_t tid) {
     if (it != fake_creds_.end()) return it->second;
 
     FakeCred c;
-    c.ruid = c.euid = c.suid = c.fsuid = fake_uid_;
-    c.rgid = c.egid = c.sgid = c.fsgid = fake_gid_;
-    c.groups.push_back(fake_gid_);
+    if (fake_id_) {
+        c.ruid = c.euid = c.suid = c.fsuid = fake_uid_;
+        c.rgid = c.egid = c.sgid = c.fsgid = fake_gid_;
+        c.groups.push_back(fake_gid_);
+    } else {
+        c.ruid = c.euid = c.suid = c.fsuid = ::getuid();
+        c.rgid = c.egid = c.sgid = c.fsgid = ::getgid();
+        int count = ::getgroups(0, nullptr);
+        if (count > 0) {
+            c.groups.resize(static_cast<size_t>(count));
+            int got = ::getgroups(count, reinterpret_cast<gid_t*>(c.groups.data()));
+            if (got < 0) c.groups.clear();
+            else c.groups.resize(static_cast<size_t>(got));
+        }
+    }
     pid_t ppid = read_proc_ppid(tid);
     if (ppid > 0) {
         auto pit = fake_creds_.find(ppid);
@@ -81,8 +93,18 @@ void Supervisor::remap_statx_ids(struct statx* stx) const {
 }
 
 void Supervisor::handle_fake_cred(const Request& request) {
-    if (!fake_id_) {
-        reply_continue(request);  // let the kernel do the real thing
+    constexpr uint64_t kCredRpcMagic = 0x53524F4352454431ULL;
+    if (request.nr == SYS_getuid && request.args[0] == kCredRpcMagic &&
+        request.args[1] != 0) {
+        Request inner = request;
+        inner.nr = static_cast<int>(request.args[1]);
+        inner.args[0] = request.args[2];
+        inner.args[1] = request.args[3];
+        inner.args[2] = request.args[4];
+        inner.args[3] = request.args[5];
+        inner.args[4] = 0;
+        inner.args[5] = 0;
+        handle_fake_cred(inner);
         return;
     }
     FakeCred& c = fake_cred_for(static_cast<pid_t>(request.tid));
@@ -273,7 +295,7 @@ void Supervisor::handle_fake_cred(const Request& request) {
             return;
         }
         default:
-            reply_continue(request);
+            reply_error(request, ENOSYS);
             return;
     }
 }
