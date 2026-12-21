@@ -918,10 +918,14 @@ void Supervisor::handle_linkat(const Request& request) {
             if (result != 0) link_error = errno;
         }
     }
-    if (result != 0 && link_error_allows_copy_fallback(link_error)) {
+    const bool fd_source = old_empty || proc_fd_dup >= 0;
+    if (result != 0 &&
+        (link_error_allows_copy_fallback(link_error) ||
+         (fd_source && link_error == ENOENT))) {
         // Android can refuse hard links entirely (EACCES) or refuse to link an
-        // O_TMPFILE inode. Fall back to copying the source contents so callers
-        // such as dpkg can still create their backup files.
+        // O_TMPFILE inode (ENOENT via AT_EMPTY_PATH). Fall back to copying the
+        // source contents so callers such as dpkg and apk can still create
+        // their files and backups.
         int copy_error = 0;
         bool copied = false;
         if (proc_fd_dup >= 0) {
